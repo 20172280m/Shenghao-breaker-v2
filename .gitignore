@@ -22,3 +22,6 @@ Desktop.ini
 skills-pack.zip
 dist/
 *.exe
+
+# 本地发版手册（不上传）
+线上发版与更新操作手册.md
