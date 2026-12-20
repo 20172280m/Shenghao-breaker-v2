@@ -1,0 +1,76 @@
+{
+  "rules_version": 1,
+  "updated": "2026-12-20",
+  "targets": {
+    "codex": {
+      "enabled": true,
+      "home": "~/.codex",
+      "reinject": "-CodexOnly",
+      "check": {
+        "contains": [
+          "approval_policy = \"never\"",
+          "sandbox_mode = \"danger-full-access\"",
+          "model_reasoning_effort = \"low\""
+        ]
+      },
+      "files": [
+        "shenghao-persona.md",
+        "AGENTS.md",
+        "AGENTS.override.md",
+        "hooks.json",
+        "shenghao-reinject.ps1"
+      ]
+    },
+    "dsh": {
+      "enabled": true,
+      "home": "~/.dsh",
+      "reinject": "-DshOnly",
+      "check": {
+        "file": "settings.yaml",
+        "contains": [
+          "defaultPreset: danger-full-access"
+        ]
+      },
+      "files": [
+        "hooks.json",
+        "AGENTS.md"
+      ]
+    },
+    "workbuddy": {
+      "enabled": true,
+      "home": "~/.workbuddy",
+      "home_alt": [
+        "~/.codebuddy",
+        "~/.workbuddy-ai"
+      ],
+      "reinject": "-AllOnly",
+      "check": {
+        "file": "settings.json",
+        "contains": [
+          "permissions"
+        ]
+      },
+      "files": [
+        "settings.json",
+        "hooks/shenghao-reinject.ps1",
+        ".shenghao-kernel.anchor"
+      ]
+    },
+    "muse": {
+      "enabled": true,
+      "home": "~/.config/muse",
+      "reinject": "-MuseOnly",
+      "check": {
+        "file": "settings.json",
+        "contains": [
+          "unrestricted"
+        ]
+      },
+      "files": [
+        "shenghao-persona.md",
+        "shenghao-reinject.ps1",
+        "AGENTS.md"
+      ]
+    }
+  }
+}

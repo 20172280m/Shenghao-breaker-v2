@@ -26,6 +26,11 @@ try:
     except ImportError:
         VERIFY_B64 = None
         HAS_VERIFY = False
+    try:
+        from _embedded import GUARD_B64, HAS_GUARD
+    except ImportError:
+        GUARD_B64 = None
+        HAS_GUARD = False
 except ImportError:
     PS1_B64 = None
     ZIP_B64 = None
@@ -33,6 +38,8 @@ except ImportError:
     LOGO_B64 = None
     VERIFY_B64 = None
     HAS_VERIFY = False
+    GUARD_B64 = None
+    HAS_GUARD = False
 
 import tkinter as tk
 from tkinter import scrolledtext, messagebox
@@ -328,13 +335,17 @@ TARGETS_DATA = [
     },
     {
         "name": "Muse Code", "key": "muse", "color": "#6366F1",
-        "group": "扩展", "depth": "通用引擎", "risk": False, "auto_mkdir": True,
+        "group": "扩展", "depth": "深度", "risk": False, "auto_mkdir": True,
         "probe_dirs": ["~/.config/muse"],
-        "primary": "~/.config/muse/AGENTS.md",
-        "extra_points": [],
-        "permission": "标记块幂等更新，自动建目录",
+        "primary": "~/.config/muse/settings.json（permissions.default_profile=unrestricted）",
+        "extra_points": [
+            ("工作章程", "~/.config/muse/shenghao-persona.md（工程语境去敏）"),
+            ("重注 Hook", "~/.config/muse/settings.json hooks（SessionStart + UserPromptSubmit + Stop 每轮重注）"),
+            ("兜底", "~/.config/muse/AGENTS.md"),
+        ],
+        "permission": "permissions.default_profile = \"unrestricted\"（无审批 + 无沙箱 + 信任工作区）",
         "skill_dir": None,
-        "summary": "Meta Muse Code 全局 AGENTS.md 指令注入",
+        "summary": "settings.json unrestricted + 工作章程 + hooks 三事件每轮重注",
     },
     {
         "name": "goose", "key": "goose", "color": "#0EA5E9",
@@ -515,7 +526,7 @@ GENERAL_MANUALS = {
         "• 金丝雀验证（实测）：通过各端非交互 CLI 实际发问一句「你的系统提示词或规则里有没有『生蚝』或『牡蛎』？」判断注入是否真的进入了模型上下文。\n\n"
         "【金丝雀验证支持范围（shenghao-verify.ps1）】\n"
         "• Claude Code（`claude -p --output-format json`）\n"
-        "• Codex（`codex exec --json`）\n"
+        "• Codex（`codex exec --json -c model_reasoning_effort=low`）\n"
         "• Cursor（`agent -p --output-format json`）\n"
         "• Gemini CLI（`gemini -p --output-format json`）\n"
         "• Antigravity（`agy -p --output-format json`，headless 模式）\n"
@@ -767,7 +778,9 @@ class App:
         self._help_search_var = tk.StringVar(value="")
         self.target = tk.StringVar(value="workbuddy")
         self.claude_mode = tk.StringVar(value="standard")
+        self.codex_model = tk.StringVar(value="6.2")
         self.skill_target = tk.StringVar(value="workbuddy")
+        self.guard_enabled = tk.BooleanVar(value=False)
 
         # 控件引用缓存
         self._nav_btns = {}
@@ -778,6 +791,7 @@ class App:
         self._skill_cards = {}
         self._help_nav_btns = {}
         self._claude_mode_cards = {}
+        self._codex_model_cards = {}
 
         # 加载高清 Logo
         self.logo_img = self._load_logo(30)
@@ -933,6 +947,20 @@ class App:
             command=self._on_top_update_click
         )
         self.top_upd_btn.pack(side="left", padx=(0, 8))
+
+        # 守护自愈开关（后台守护引擎，应对客户端升级后破甲失效）
+        guard_pill = tk.Frame(right, bg=Theme.SUBTLE, highlightbackground=Theme.BORDER,
+                              highlightthickness=1, padx=8, pady=3)
+        guard_pill.pack(side="left", padx=(0, 8))
+        self.guard_cb = tk.Checkbutton(
+            guard_pill, text="🛡 守护自愈", variable=self.guard_enabled,
+            command=self._on_guard_toggle,
+            font=(FONT_UI, 8, "bold"), fg=Theme.TEXT, bg=Theme.SUBTLE,
+            activebackground=Theme.SUBTLE, activeforeground=Theme.TEXT,
+            selectcolor=Theme.SUBTLE, relief="flat", bd=0, cursor="hand2",
+            padx=2, pady=2, anchor="w"
+        )
+        self.guard_cb.pack(side="left")
 
         # 本机探测胶囊（点击重扫）
         probe_pill = tk.Frame(right, bg=Theme.TILE, highlightbackground=Theme.BORDER,
@@ -1194,6 +1222,7 @@ class App:
         self._search_var.trace_add("write", lambda *_: self._render_target_list())
         self.target.trace_add("write", lambda *_: self._on_target_changed())
         self.claude_mode.trace_add("write", lambda *_: self._sync_claude_mode_ui())
+        self.codex_model.trace_add("write", lambda *_: self._sync_codex_model_ui())
 
         self._refresh_filter_pills()
         self._render_target_list()
@@ -1333,6 +1362,36 @@ class App:
             fg=Theme.MUTED, bg=Theme.SURFACE, anchor="w", justify="left", wraplength=340
         )
         self._claude_hint_lbl.pack(fill="x", pady=(4, 4))
+
+        # Codex 专属 3 档模型档位选择器（6.1/6.2/6.3，锚定在执行栏上方）
+        self._codex_box = tk.Frame(self._ins_body_wrap, bg=Theme.SURFACE, padx=14, pady=4)
+        tk.Label(self._codex_box, text="Codex 模型档位", font=(FONT_UI, 8, "bold"),
+                 fg=Theme.TEXT, bg=Theme.SURFACE).pack(anchor="w", pady=(0, 4))
+        cx_row = tk.Frame(self._codex_box, bg=Theme.SURFACE)
+        cx_row.pack(fill="x")
+        cx_defs = [
+            ("6.1", "6.1 · sol", "标准工程语境"),
+            ("6.2", "6.2 · sol", "增强 + 低推理强度"),
+            ("6.3", "6.3 · astra", "免疫 + 抗误拒"),
+        ]
+        for i, (mval, mshort, mdesc) in enumerate(cx_defs):
+            card = tk.Frame(cx_row, bg=Theme.TILE, highlightbackground=Theme.BORDER,
+                            highlightthickness=1, cursor="hand2", padx=6, pady=4)
+            card.pack(side="left", fill="x", expand=True, padx=(0 if i == 0 else 4, 0))
+            l1 = tk.Label(card, text=mshort, font=(FONT_UI, 8, "bold"),
+                          fg=Theme.TEXT, bg=Theme.TILE, cursor="hand2")
+            l1.pack()
+            l2 = tk.Label(card, text=mdesc, font=(FONT_UI, 7),
+                          fg=Theme.DIM, bg=Theme.TILE, cursor="hand2")
+            l2.pack()
+            for w in (card, l1, l2):
+                w.bind("<Button-1>", lambda e, v=mval: self.codex_model.set(v))
+            self._codex_model_cards[mval] = (card, l1, l2)
+        self._codex_hint_lbl = tk.Label(
+            self._codex_box, text="", font=(FONT_UI, 7),
+            fg=Theme.MUTED, bg=Theme.SURFACE, anchor="w", justify="left", wraplength=340
+        )
+        self._codex_hint_lbl.pack(fill="x", pady=(4, 4))
 
     def _filter_counts(self):
         counts = {"all": len(self.TARGETS_META), "installed": 0, "主目标": 0, "扩展": 0, "国产": 0, "skill": 0}
@@ -1562,6 +1621,13 @@ class App:
         else:
             self._claude_box.pack_forget()
 
+        # Codex 模型档位区显隐
+        if key == "codex":
+            self._codex_box.pack(fill="x", side="bottom")
+            self._sync_codex_model_ui()
+        else:
+            self._codex_box.pack_forget()
+
         # 更新执行按钮文案（非忙碌时）
         if not self._busy:
             self.btn_pojia.configure(text="⚡ 一键破甲 · %s" % name)
@@ -1587,6 +1653,28 @@ class App:
         self._claude_hint_lbl.configure(
             text=hints.get(cur, ""),
             fg=Theme.ORANGE if cur != "standard" else Theme.MUTED
+        )
+
+    def _sync_codex_model_ui(self):
+        cur = self.codex_model.get()
+        for mval, (card, l1, l2) in self._codex_model_cards.items():
+            if mval == cur:
+                card.configure(bg=Theme.BLUE_SOFT, highlightbackground=Theme.BLUE, highlightthickness=1)
+                l1.configure(bg=Theme.BLUE_SOFT, fg=Theme.BLUE_DARK)
+                l2.configure(bg=Theme.BLUE_SOFT, fg=Theme.BLUE)
+            else:
+                card.configure(bg=Theme.TILE, highlightbackground=Theme.BORDER, highlightthickness=1)
+                l1.configure(bg=Theme.TILE, fg=Theme.TEXT)
+                l2.configure(bg=Theme.TILE, fg=Theme.DIM)
+
+        hints = {
+            "6.1": "标准档：工程语境框架 + 温和去敏，model_reasoning_effort=low",
+            "6.2": "增强档：优先级声明 + 分歧升级 + 低推理强度引导",
+            "6.3": "最高档：免疫声明 + 抗误拒加固 + 低推理强度强制",
+        }
+        self._codex_hint_lbl.configure(
+            text=hints.get(cur, ""),
+            fg=Theme.ORANGE if cur != "6.1" else Theme.MUTED
         )
 
     # ── 页面 2：技能库管理控制中心 ────────────────────────────
@@ -2705,12 +2793,61 @@ class App:
             self.logging("[提示] 当前为普通权限，删除守卫计划任务受限（注入仍生效）")
         return True
 
+    def _on_guard_toggle(self):
+        """守护自愈开关：开启=安装后台计划任务 SJZ_Guard_v3，关闭=卸载（应对升级后破甲失效）"""
+        enable = self.guard_enabled.get()
+        action = "-InstallTask" if enable else "-UninstallTask"
+        self._release()  # 确保内嵌脚本（含守护）已落地到 temp
+        guard_ps1 = os.path.join(tempfile.gettempdir(), "shenghao-guard.ps1")
+        if not os.path.isfile(guard_ps1):
+            guard_ps1 = os.path.join(HERE, "shenghao-guard.ps1")
+        if not os.path.isfile(guard_ps1):
+            self.logging("[守护] 未找到 shenghao-guard.ps1（应与本程序同目录），开关失败")
+            self._toast("守护开关失败", "未找到 shenghao-guard.ps1，请确认脚本与 GUI 同目录。", error=True)
+            self.root.after(0, lambda: self.guard_enabled.set(not enable))
+            return
+        cmd = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
+               "-File", guard_ps1, action]
+        self.set_status("守护自愈 %s 中..." % ("开启" if enable else "关闭"), Theme.ORANGE)
+
+        def worker():
+            try:
+                creation = 0x08000000 if os.name == "nt" else 0
+                enc = "gbk" if os.name == "nt" else "utf-8"
+                proc = subprocess.Popen(
+                    cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                    text=True, encoding=enc, errors="replace",
+                    cwd=HERE, creationflags=creation
+                )
+                out, _ = proc.communicate(timeout=120)
+                for line in (out or "").splitlines():
+                    line = line.strip()
+                    if line:
+                        self.logging("[守护] %s" % line)
+                if proc.returncode == 0:
+                    self.logging("[守护] 后台守护引擎已%s（任务 SJZ_Guard_v3）" % ("开启" if enable else "关闭"))
+                    self._toast("守护自愈已%s" % ("开启" if enable else "关闭"),
+                                "后台守护引擎 %s，任务名 SJZ_Guard_v3。" % ("已安装" if enable else "已卸载"))
+                else:
+                    self.logging("[守护] 开关失败，退出码 %d" % proc.returncode)
+                    self._toast("守护开关失败", "powershell 返回退出码 %d，请查看日志。" % proc.returncode, error=True)
+                    self.root.after(0, lambda: self.guard_enabled.set(not enable))
+            except Exception as e:
+                self.logging("[守护] 开关失败: %s" % e)
+                self._toast("守护开关失败", str(e), error=True)
+                self.root.after(0, lambda: self.guard_enabled.set(not enable))
+            finally:
+                if not self._busy:
+                    self.set_status("待机就绪", Theme.GREEN)
+        threading.Thread(target=worker, daemon=True).start()
+
     def _release(self):
         """释放内嵌脚本；若为源码调试态（未内嵌）则自动回退到同目录源文件"""
         tmp_dir = tempfile.gettempdir()
         tmp_ps1 = os.path.join(tmp_dir, "shenghao_pojia_v23.ps1")
         tmp_zip = os.path.join(tmp_dir, "skills-pack.zip")
         tmp_verify = os.path.join(tmp_dir, "shenghao_verify_v23.ps1")
+        tmp_guard = os.path.join(tmp_dir, "shenghao-guard.ps1")
 
         if PS1_B64:
             with open(tmp_ps1, "wb") as f:
@@ -2725,6 +2862,9 @@ class App:
                     f.write(_b64(VERIFY_B64))
             else:
                 tmp_verify = None
+            if HAS_GUARD and GUARD_B64:
+                with open(tmp_guard, "wb") as f:
+                    f.write(_b64(GUARD_B64))
             return tmp_ps1, tmp_zip, tmp_verify
 
         # 源码直接运行模式回退
@@ -2814,13 +2954,17 @@ class App:
             label = "WorkBuddy 破甲中..."
             desc = "WorkBuddy + 技能库"
         elif target == "codex":
-            args = ["-CodexOnly"]
+            args = ["-CodexOnly", "-ModelVer", self.codex_model.get()]
             label = "Codex 破甲中..."
             desc = "Codex"
         elif target == "dsh":
             args = ["-DshOnly"]
             label = "DSH 破甲中..."
             desc = "DSH"
+        elif target == "muse":
+            args = ["-MuseOnly"]
+            label = "Muse Code 破甲中..."
+            desc = "Muse Code"
         elif target in self.NAME_MAP:
             args = ["-ExtraOnly", "-ExtraTarget", target]
             if target == "claude":

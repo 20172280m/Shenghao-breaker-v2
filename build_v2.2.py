@@ -28,6 +28,7 @@ PS1 = os.path.join(HERE, "生蚝破甲·一键版-v2.1.ps1")
 ZIP = os.path.join(HERE, "skills-pack.zip")
 LOGO = os.path.join(HERE, "shenghao_logo.png")
 VERIFY = os.path.join(HERE, "shenghao-verify.ps1")
+GUARD = os.path.join(HERE, "shenghao-guard.ps1")
 
 if not os.path.isfile(PS1):
     sys.exit("缺少 " + PS1)
@@ -53,6 +54,12 @@ if os.path.isfile(VERIFY):
 else:
     embedded += "VERIFY_B64 = None\n"
     embedded += "HAS_VERIFY = False\n"
+if os.path.isfile(GUARD):
+    embedded += "GUARD_B64 = \"%s\"\n" % _b64(GUARD)
+    embedded += "HAS_GUARD = True\n"
+else:
+    embedded += "GUARD_B64 = None\n"
+    embedded += "HAS_GUARD = False\n"
 embedded_path = os.path.join(HERE, "_embedded.py")
 with open(embedded_path, "w", encoding="ascii") as f:
     f.write(embedded)

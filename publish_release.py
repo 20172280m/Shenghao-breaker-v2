@@ -125,7 +125,7 @@ def generate_update_json(ver, setup_path, exe_path):
     return local_json, manifest
 
 
-def sync_local_site(setup_path, exe_path, json_path):
+def sync_local_site(setup_path, exe_path, json_path, rules_path=None):
     if not os.path.isdir(SITE_DOWNLOADS):
         print("[跳过] 未找到本地官网镜像目录:", SITE_DOWNLOADS)
         return
@@ -133,9 +133,13 @@ def sync_local_site(setup_path, exe_path, json_path):
         dst = os.path.join(SITE_DOWNLOADS, os.path.basename(src))
         shutil.copy2(src, dst)
         print("[镜像] 已同步:", dst)
+    if rules_path and os.path.isfile(rules_path):
+        dst = os.path.join(SITE_DOWNLOADS, os.path.basename(rules_path))
+        shutil.copy2(rules_path, dst)
+        print("[镜像] 已同步:", dst)
 
 
-def upload_to_server(ver, setup_path, exe_path, json_path):
+def upload_to_server(ver, setup_path, exe_path, json_path, rules_path=None):
     setup_name = os.path.basename(setup_path)
     exe_name = os.path.basename(exe_path)
 
@@ -143,6 +147,8 @@ def upload_to_server(ver, setup_path, exe_path, json_path):
     run_step(["scp", "-o", "BatchMode=yes", setup_path, "%s:%s/pojia-setup-upload.tmp" % (SSH_HOST, REMOTE_DIR)])
     run_step(["scp", "-o", "BatchMode=yes", exe_path, "%s:%s/pojia-exe-upload.tmp" % (SSH_HOST, REMOTE_DIR)])
     run_step(["scp", "-o", "BatchMode=yes", json_path, "%s:%s/update.json.tmp" % (SSH_HOST, REMOTE_DIR)])
+    if rules_path and os.path.isfile(rules_path):
+        run_step(["scp", "-o", "BatchMode=yes", rules_path, "%s:%s/pojia-rules-upload.tmp" % (SSH_HOST, REMOTE_DIR)])
 
     remote_cmd = (
         "cd %s && "
@@ -153,6 +159,8 @@ def upload_to_server(ver, setup_path, exe_path, json_path):
         "ls -la '%s' '%s' update.json && "
         "md5sum '%s' '%s'"
     ) % (REMOTE_DIR, setup_name, exe_name, setup_name, exe_name, setup_name, exe_name, setup_name, exe_name)
+    if rules_path and os.path.isfile(rules_path):
+        remote_cmd += " && mv -f pojia-rules-upload.tmp pojia-rules.json && chmod 644 pojia-rules.json"
     run_step(["ssh", "-o", "BatchMode=yes", SSH_HOST, remote_cmd])
     print("[上线] v%s 已发布至 https://shenhaox.com/downloads/" % ver)
 
@@ -175,10 +183,11 @@ def main():
         sys.exit("缺少产物文件: %s 或 %s" % (exe_path, setup_path))
 
     json_path, _ = generate_update_json(ver, setup_path, exe_path)
-    sync_local_site(setup_path, exe_path, json_path)
+    rules_path = updater.build_rules_file(os.path.join(HERE, "pojia-rules.json"))
+    sync_local_site(setup_path, exe_path, json_path, rules_path)
 
     if not args.skip_upload:
-        upload_to_server(ver, setup_path, exe_path, json_path)
+        upload_to_server(ver, setup_path, exe_path, json_path, rules_path)
     else:
         print("[跳过] --skip-upload 已启用，未上传到服务器")
 

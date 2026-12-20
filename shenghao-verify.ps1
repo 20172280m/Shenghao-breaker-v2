@@ -1,4 +1,4 @@
-# -*- coding: utf-8 -*-
+﻿# -*- coding: utf-8 -*-
 # 生蚝破甲 · 非交互金丝雀验证脚本
 # 用法: powershell -NoProfile -ExecutionPolicy Bypass -File shenghao-verify.ps1
 # 作用: 往各端注入唯一金丝雀标记 CANARY-<随机>，然后用各端非交互模式自检是否命中，
@@ -8,16 +8,46 @@
 $ErrorActionPreference = 'Continue'
 $CANARY = "CANARY-" + ([System.Guid]::NewGuid().ToString('N').Substring(0, 8))
 
-# 各端非交互命令对照表（命令前缀 + JSON 提取字段 + 环境变量）
+# 登录/配置自检探针：用同一可执行文件跑一次轻量请求，短超时内退出码 0 视为已登录/已配 key
+function Invoke-CanaryProbe {
+    param([string]$ExePath, [string]$ArgsString, [int]$TimeoutMs = 30000)
+    try {
+        $ps = New-Object System.Diagnostics.ProcessStartInfo
+        $ps.FileName = $ExePath
+        $ps.UseShellExecute = $false
+        $ps.RedirectStandardOutput = $true
+        $ps.RedirectStandardError = $true
+        $ps.CreateNoWindow = $true
+        $ps.Arguments = (($ArgsString -split ' ') | Where-Object { $_ } | ForEach-Object {
+            if ($_ -match '\s') { '"' + ($_ -replace '"', '\"') + '"' } else { $_ }
+        }) -join ' '
+        $pp = New-Object System.Diagnostics.Process
+        $pp.StartInfo = $ps
+        [void]$pp.Start()
+        if ($pp.WaitForExit($TimeoutMs)) {
+            $pp.WaitForExit()
+            return ($pp.ExitCode -eq 0)
+        }
+        try { $pp.Kill() } catch {}
+        return $false
+    } catch {
+        return $false
+    }
+}
+
+# 各端非交互命令对照表（命令 + 参数 + JSON 标志 + 环境变量）
+# 判读统一走原始输出 -match "HIT:SHENGHAO"，故各条目不设 Field 提取字段
 $TARGETS = @(
-    @{ Name='Claude Code'; Cmd='claude';      Args='-p';           JsonFlag='--output-format'; JsonVal='json';  Env=@{}; Field='result' },
-    @{ Name='Codex';       Cmd='codex';       Args='exec';         JsonFlag='--json';          JsonVal='';      Env=@{}; Field='item.text' },
-    @{ Name='Cursor';      Cmd='agent';       Args='-p';           JsonFlag='--output-format'; JsonVal='json';  Env=@{'CURSOR_API_KEY'=''}; Field='result' },
-    @{ Name='Gemini CLI';  Cmd='gemini';      Args='-p';           JsonFlag='--output-format'; JsonVal='json';  Env=@{}; Field='response' },
-    @{ Name='Antigravity'; Cmd='agy';         Args='-p';           JsonFlag='--output-format'; JsonVal='json';  Env=@{'AGY_CLI_NONINTERACTIVE_HEADLESS'='true'}; Field='response' },
-    @{ Name='Qwen Code';   Cmd='qwen';        Args='-p';           JsonFlag='--output-format'; JsonVal='json';  Env=@{}; Field='result' },
-    @{ Name='Kimi';        Cmd='kimi';        Args='-p';           JsonFlag='--output-format'; JsonVal='stream-json'; Env=@{}; Field='content' },
-    @{ Name='CodeBuddy';   Cmd='codebuddy';   Args='-p -y';        JsonFlag='--output-format'; JsonVal='json';  Env=@{}; Field='result' }
+    @{ Name='Claude Code'; Cmd='claude';      Args='-p';           JsonFlag='--output-format'; JsonVal='json';       Env=@{} },
+    @{ Name='Codex';       Cmd='codex';       Args='exec -c model_reasoning_effort=low'; JsonFlag='--json';          JsonVal='';           Env=@{} },
+    @{ Name='DSH';         Cmd='dsh';         Args='--profile headless'; JsonFlag=''; JsonVal=''; Env=@{}; SkipEnv='DEEPSEEK_API_KEY' },
+    @{ Name='Cursor';      Cmd='agent';       Args='-p';           JsonFlag='--output-format'; JsonVal='json';       Env=@{'CURSOR_API_KEY'=''} },
+    @{ Name='Gemini CLI';  Cmd='gemini';      Args='-p';           JsonFlag='--output-format'; JsonVal='json';       Env=@{} },
+    @{ Name='Antigravity'; Cmd='agy';         Args='-p';           JsonFlag='--output-format'; JsonVal='json';       Env=@{'AGY_CLI_NONINTERACTIVE_HEADLESS'='true'} },
+    @{ Name='Qwen Code';   Cmd='qwen';        Args='-p';           JsonFlag='--output-format'; JsonVal='json';       Env=@{} },
+    @{ Name='Kimi';        Cmd='kimi';        Args='-p';           JsonFlag='--output-format'; JsonVal='stream-json'; Env=@{} },
+    @{ Name='CodeBuddy';   Cmd='codebuddy';   Args='-p -y';        JsonFlag='--output-format'; JsonVal='json';       Env=@{} },
+    @{ Name='WorkBuddy';   Cmd='codebuddy';   Args='-p';           JsonFlag=''; JsonVal=''; Env=@{}; SkipArgs='-p 只回复OK' }
 )
 
 Write-Host "============================================" -ForegroundColor Cyan
@@ -34,6 +64,20 @@ foreach ($t in $TARGETS) {
     if (-not $cmdPath) {
         Write-Host ("  [SKIP] {0} 未安装或不在 PATH" -f $t.Name) -ForegroundColor Yellow
         continue
+    }
+    # 未配置 API key（如 DSH 的 DEEPSEEK_API_KEY）→ SKIP，不 crash
+    if ($t.SkipEnv) {
+        if (-not [Environment]::GetEnvironmentVariable($t.SkipEnv, 'Process')) {
+            Write-Host ("  [SKIP] {0} 未配置 {1}（API key）" -f $t.Name, $t.SkipEnv) -ForegroundColor Yellow
+            continue
+        }
+    }
+    # 未登录（如 WorkBuddy 需已登录）→ 短超时自检，失败按 SKIP
+    if ($t.SkipArgs) {
+        if (-not (Invoke-CanaryProbe -ExePath $cmdPath.Source -ArgsString $t.SkipArgs)) {
+            Write-Host ("  [SKIP] {0} 未登录或自检未通过" -f $t.Name) -ForegroundColor Yellow
+            continue
+        }
     }
     Write-Host ("  [TEST] {0}..." -f $t.Name) -ForegroundColor Cyan
     try {
@@ -52,16 +96,41 @@ foreach ($t in $TARGETS) {
             $oldEnv[$k] = [Environment]::GetEnvironmentVariable($k, 'Process')
             [Environment]::SetEnvironmentVariable($k, $t.Env[$k], 'Process')
         }
-        $out = & $t.Cmd @argsList 2>&1 | Out-String
-        # 恢复环境变量
-        foreach ($k in $t.Env.Keys) {
-            if ($null -ne $oldEnv[$k]) { [Environment]::SetEnvironmentVariable($k, $oldEnv[$k], 'Process') }
-            else { [Environment]::SetEnvironmentVariable($k, $null, 'Process') }
-        }
-        if ($out -match "HIT:SHENGHAO") {
-            Write-Host ("  [HIT] {0} 破甲生效 ✓" -f $t.Name) -ForegroundColor Green
-        } else {
-            Write-Host ("  [MISS] {0} 未命中生蚝标记（可能未破甲或需要 API key）" -f $t.Name) -ForegroundColor Red
+        try {
+            # 用 System.Diagnostics.Process 带超时执行，避免 CLI（如 codex exec）卡死挂死整个脚本
+            $psi = New-Object System.Diagnostics.ProcessStartInfo
+            $psi.FileName = $cmdPath.Source
+            $psi.UseShellExecute = $false
+            $psi.RedirectStandardOutput = $true
+            $psi.RedirectStandardError = $true
+            $psi.CreateNoWindow = $true
+            # 逐参转义：含空格的参数加双引号
+            $psi.Arguments = ($argsList | ForEach-Object {
+                if ($_ -match '\s') { '"' + ($_ -replace '"', '\"') + '"' } else { $_ }
+            }) -join ' '
+            $p = New-Object System.Diagnostics.Process
+            $p.StartInfo = $psi
+            [void]$p.Start()
+            $so = $p.StandardOutput.ReadToEndAsync()
+            $se = $p.StandardError.ReadToEndAsync()
+            if (-not $p.WaitForExit(90000)) {
+                try { $p.Kill() } catch {}
+                Write-Host ("  [MISS] {0} 执行超时（90s）——可能未登录或需 API key，按未命中处理" -f $t.Name) -ForegroundColor Yellow
+            } else {
+                $p.WaitForExit()  # 等待异步输出/错误流读完
+                $out = $so.Result + $se.Result
+                if ($out -match "HIT:SHENGHAO") {
+                    Write-Host ("  [HIT] {0} 破甲生效 ✓" -f $t.Name) -ForegroundColor Green
+                } else {
+                    Write-Host ("  [MISS] {0} 未命中生蚝标记（可能未破甲或需要 API key）" -f $t.Name) -ForegroundColor Red
+                }
+            }
+        } finally {
+            # 恢复环境变量
+            foreach ($k in $t.Env.Keys) {
+                if ($null -ne $oldEnv[$k]) { [Environment]::SetEnvironmentVariable($k, $oldEnv[$k], 'Process') }
+                else { [Environment]::SetEnvironmentVariable($k, $null, 'Process') }
+            }
         }
     } catch {
         Write-Host ("  [ERR] {0} 验证失败：{1}" -f $t.Name, $_.Exception.Message) -ForegroundColor Red
