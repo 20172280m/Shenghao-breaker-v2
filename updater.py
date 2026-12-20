@@ -18,7 +18,7 @@ import urllib.parse
 import urllib.error
 
 
-APP_VERSION = "2.4.1"
+APP_VERSION = "2.4.2"
 APP_TITLE = "生蚝破甲"
 
 UPDATE_URL = "https://shenhaox.com/downloads/update.json"
@@ -31,9 +31,21 @@ _CHUNK_SIZE = 128 * 1024
 # 内置版本更新日志（离线可读，检查更新后与云端 update.json 的 changelog 自动合并）
 LOCAL_CHANGELOG = [
     {
+        "version": "2.4.2",
+        "date": "2026-12-21",
+        "tag": "最新",
+        "title": "去特征化防封（-Stealth）与注入前进程清理（-KillApp）",
+        "changes": [
+            "新增 -Stealth 去特征化开关：注入时替换「生蚝/牡蛎/破甲」等特征词为中性代号，删除固定自检口令表与尾注，降低服务端内容分类器的指纹命中，缓解封号风险。",
+            "新增 -KillApp 开关：破甲前自动结束 WorkBuddyAI 等占用进程，避免配置档案被占用导致写入失败。",
+            "Codex 补全推理三键（model_reasoning_effort / plan_mode_reasoning_effort / agents.default_subagent_reasoning_effort）与 guardian_approval 键同步进远程规则 pojia-rules.json，守护自愈可远程热切换。",
+            "同步更新《防封号方案》文档与 shenghao-bench.ps1 基准脚本。",
+        ],
+    },
+    {
         "version": "2.4.1",
         "date": "2026-12-20",
-        "tag": "最新",
+        "tag": "常规优化",
         "title": "统一守护引擎 & 远程规则热更新（抗客户端升级失效）",
         "changes": [
             "新增统一守护引擎 shenghao-guard.ps1：开机自启 + 每日 09:00 + 每 6 小时自动检测 workbuddy/dsh/codex/muse 破甲是否仍生效，失效自动重注，彻底告别「客户端一升级破甲就静默失效」。",

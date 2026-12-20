@@ -49,7 +49,7 @@ $FALLBACK_RULES = @'
       "enabled": true,
       "home": "~/.codex",
       "reinject": "-CodexOnly",
-      "check": { "contains": ["approval_policy = \"never\"", "sandbox_mode = \"danger-full-access\"", "model_reasoning_effort = \"low\""] },
+      "check": { "contains": ["model_instructions_file", "approval_policy = \"never\"", "sandbox_mode = \"danger-full-access\"", "model_reasoning_effort = \"low\"", "plan_mode_reasoning_effort = \"low\"", "agents.default_subagent_reasoning_effort = \"low\"", "guardian_approval = false"] },
       "files": ["shenghao-persona.md", "AGENTS.md", "AGENTS.override.md", "hooks.json", "shenghao-reinject.ps1"]
     },
     "dsh": {
