@@ -10,9 +10,14 @@ import shutil
 import subprocess
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+import updater
+
 ICON = os.path.join(HERE, "policy", "生蚝破甲.ico")
 PY = r"C:/Users/24981/.venv-html-to-docx/Scripts/python.exe"
-VER = "2.3.0"
+VER = updater.APP_VERSION
+APP_NAME_VER = "生蚝破甲-v%s" % VER
 
 if not os.path.isfile(PY):
     PY = sys.executable
@@ -87,7 +92,7 @@ VSVersionInfo(
         f.write(body)
     return path
 
-vf = write_version_file(VER, "生蚝破甲", "生蚝破甲 WorkBuddy 一键注入 + 技能库 v2.3", os.path.join(HERE, "_ver_v23.txt"))
+vf = write_version_file(VER, "生蚝破甲", "生蚝破甲 28 端一键注入 + 技能库 + 线上更新 v%s" % VER, os.path.join(HERE, "_ver_v23.txt"))
 print("打包 生蚝破甲 v%s（GUI 版）..." % VER)
 
 # --windowed 无控制台，GUI 程序
@@ -96,7 +101,8 @@ cmd = [
     "--noconfirm", "--onefile", "--windowed",
     "--icon", ICON,
     "--version-file", vf,
-    "--name", "生蚝破甲-v2.3.0",
+    "--hidden-import", "updater",
+    "--name", APP_NAME_VER,
     os.path.join(HERE, "launcher_v2.2.py"),
 ]
 print("执行:", " ".join(cmd))
@@ -104,9 +110,9 @@ r = subprocess.run(cmd, cwd=HERE)
 if r.returncode != 0:
     sys.exit("PyInstaller 打包失败")
 
-exe = os.path.join(HERE, "dist", "生蚝破甲-v2.3.0.exe")
+exe = os.path.join(HERE, "dist", APP_NAME_VER + ".exe")
 if not os.path.isfile(exe):
-    sys.exit("未找到打包产物 dist/生蚝破甲-v2.3.0.exe")
+    sys.exit("未找到打包产物 dist/%s.exe" % APP_NAME_VER)
 
 print("打包完成: %s (%.1f MB)" % (exe, os.path.getsize(exe) / 1048576))
 
@@ -117,7 +123,7 @@ for junk in ("build", "__pycache__", "_embedded.py"):
         shutil.rmtree(p, ignore_errors=True)
     elif os.path.isfile(p):
         os.remove(p)
-for jf in (os.path.join(HERE, "生蚝破甲-v2.3.0.spec"), vf):
+for jf in (os.path.join(HERE, APP_NAME_VER + ".spec"), vf):
     if os.path.isfile(jf):
         os.remove(jf)
 print("完成")

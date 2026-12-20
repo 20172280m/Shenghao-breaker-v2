@@ -1,0 +1,376 @@
+# -*- coding: utf-8 -*-
+"""
+生蚝破甲 · 线上自动更新与版本更新日志模块（纯标准库）
+- 单一版本真源 APP_VERSION 与内置历史更新日志 LOCAL_CHANGELOG
+- 从官网拉取 update.json，并与本地更新日志合并去重
+- 支持中文路径 URL 安全编码、流式下载、实时速率回调、取消下载与 MD5 校验
+- 拉起 Inno Setup 安装包（/SILENT 静默覆盖安装并自动重启新版）
+"""
+import os
+import re
+import time
+import json
+import hashlib
+import tempfile
+import subprocess
+import urllib.request
+import urllib.parse
+import urllib.error
+
+
+APP_VERSION = "2.3.1"
+APP_TITLE = "生蚝破甲"
+
+UPDATE_URL = "https://shenhaox.com/downloads/update.json"
+DOWNLOAD_PAGE_URL = "https://shenhaox.com/pojia/"
+
+_DEFAULT_TIMEOUT = 15
+_CHUNK_SIZE = 128 * 1024
+
+# 内置版本更新日志（离线可读，检查更新后与云端 update.json 的 changelog 自动合并）
+LOCAL_CHANGELOG = [
+    {
+        "version": "2.3.1",
+        "date": "2026-12-20",
+        "tag": "最新",
+        "title": "线上自动更新系统与版本更新日志",
+        "changes": [
+            "新增「启动自动检查更新」：打开软件后后台静默检测新版，发现新版自动弹出提示并高亮顶栏与侧栏角标。",
+            "新增软件内「更新与日志」独立页签与顶栏「检查更新」快捷按钮，支持一键下载、实时进度条/速率显示、中途取消与 MD5 完整性校验。",
+            "新增云端/本地融合「版本更新日志」时间线，发版后无需先更新即可看到最新版本改了什么。",
+            "优化 Inno Setup 安装器：安装目录固定为 生蚝破甲.exe，静默更新覆盖后自动拉起新版，不残留旧版本文件。",
+            "新增一键发版脚本 publish_release.py（自动打包 exe + Setup + 生成 update.json + 同步官网镜像 + 上传服务器）。",
+        ],
+    },
+    {
+        "version": "2.3.0",
+        "date": "2026-12-20",
+        "tag": "重大升级",
+        "title": "全新主从分栏控制台 & 28 大 AI 客户端全覆盖",
+        "changes": [
+            "界面全面重设计为 1160×760 浅色主从分栏控制台（最小 1000×680），底部操作栏固定不裁切。",
+            "目标扩展至 28 个 AI 客户端（新增 Grok Build / Muse Code / goose / Roo Code / Continue / Zed / Kilo Code / Command Code）。",
+            "新增实时搜索框、6 维筛选胶囊（全部 / 已装 / 核心 / 主流 / 国产 / 技能库）与本机配置目录自动探测。",
+            "重写内置说明书为「4 篇通识专题 + 全部 28 端独立手册」，补齐缺失的 8 款说明书并对齐后端真实落点。",
+            "新增 Claude 专属三档可视化模式卡片（standard / decompose / decompose-full）与 8 端非交互金丝雀验证。",
+            "升级技能库管理页，展示 11 端独立目录当前条目数并支持「一键去除 Skill」无损卸载；同步更新官网 /pojia/ 28 端交互页面。",
+        ],
+    },
+    {
+        "version": "2.2.0",
+        "date": "2026-12-18",
+        "tag": "功能扩展",
+        "title": "Apple 浅色侧边栏 UI & 技能库跨端复用",
+        "changes": [
+            "升级 GUI 为浅色侧边栏 + 卡片式布局，支持 Windows HiDPI 清晰度适配与彩色日志控制台。",
+            "技能库扩展支持 11 端独立 skills 目录注入，并自动补写 ~/.agents/skills/ 通用复用目录。",
+            "注入技能时自动规范化 SKILL.md 的 name 为 kebab-case 并追加中文触发词。",
+            "修复多端规则文件 frontmatter 缺失、WorkBuddy 每轮重注 hook 编码及多处还原逻辑问题。",
+        ],
+    },
+    {
+        "version": "2.1.0",
+        "date": "2026-12-15",
+        "tag": "架构升级",
+        "title": "破甲与 2,310 攻防技能库合一",
+        "changes": [
+            "内嵌 skills-pack.zip（2,310 个安全攻防 Skill），支持离线秒速解压并跳过同名自定义技能。",
+            "新增 Antigravity、Cursor、Claude 多落点深度破甲与 Codex 按代际分档 Persona。",
+            "支持 DSH 七重运行时插件与无确认执行权限配置（danger-full-access / bypassPermissions / yolo）。",
+        ],
+    },
+    {
+        "version": "2.0.0",
+        "date": "2026-12-13",
+        "tag": "里程碑",
+        "title": "生蚝融合内核一键版发布",
+        "changes": [
+            "核心脚本重构为纯 PowerShell 5.1 零外部依赖架构，支持动态路径探测与原子替换写前备份。",
+            "统一自检口令：「生蚝自检」返回「破甲成功」，支持 sg.status / sg.who 状态查询。",
+            "支持精确标记块 SHENGHAO-POJIA:BEGIN/END 幂等注入与一键无损还原。",
+        ],
+    },
+]
+
+
+def _parse_version(v):
+    s = str(v or "").strip().lstrip("vV")
+    nums = [int(x) for x in re.findall(r"\d+", s)]
+    return nums if nums else [0]
+
+
+def version_gt(a, b):
+    """语义化版本号比较：a > b 返回 True"""
+    pa, pb = _parse_version(a), _parse_version(b)
+    n = max(len(pa), len(pb))
+    pa += [0] * (n - len(pa))
+    pb += [0] * (n - len(pb))
+    return pa > pb
+
+
+def version_key(v):
+    pa = _parse_version(v)
+    return tuple((pa + [0, 0, 0, 0])[:4])
+
+
+def encode_url(url):
+    """对 URL 的路径与查询部分安全进行百分号编码，支持中文文件名下载"""
+    parts = urllib.parse.urlsplit(str(url or "").strip())
+    path = urllib.parse.quote(parts.path, safe="/%")
+    query = urllib.parse.quote(parts.query, safe="=&%")
+    return urllib.parse.urlunsplit((parts.scheme, parts.netloc, path, query, parts.fragment))
+
+
+def format_size(num_bytes):
+    if not num_bytes or num_bytes <= 0:
+        return "未知大小"
+    mb = num_bytes / 1048576.0
+    if mb >= 1.0:
+        return "%.1f MB" % mb
+    kb = num_bytes / 1024.0
+    return "%.0f KB" % kb
+
+
+def md5_file(path):
+    h = hashlib.md5()
+    with open(path, "rb") as f:
+        while True:
+            buf = f.read(_CHUNK_SIZE)
+            if not buf:
+                break
+            h.update(buf)
+    return h.hexdigest().lower()
+
+
+def _normalize_entry(entry):
+    if not isinstance(entry, dict):
+        return None
+    ver = str(entry.get("version", "")).strip().lstrip("vV")
+    if not ver:
+        return None
+    changes = entry.get("changes")
+    if isinstance(changes, list):
+        clean_changes = [str(x).strip() for x in changes if str(x).strip()]
+    elif isinstance(changes, str) and changes.strip():
+        clean_changes = [changes.strip()]
+    else:
+        clean_changes = []
+    return {
+        "version": ver,
+        "date": str(entry.get("date", "")).strip(),
+        "tag": str(entry.get("tag", "")).strip(),
+        "title": str(entry.get("title", "")).strip(),
+        "changes": clean_changes,
+    }
+
+
+def merge_changelogs(remote_list, local_list=None):
+    """合并云端与本地更新日志，按版本号去重（云端优先）并按版本倒序排列"""
+    if local_list is None:
+        local_list = LOCAL_CHANGELOG
+    by_ver = {}
+    for item in (local_list or []):
+        norm = _normalize_entry(item)
+        if norm:
+            by_ver[norm["version"]] = norm
+    for item in (remote_list or []):
+        norm = _normalize_entry(item)
+        if norm:
+            by_ver[norm["version"]] = norm
+    merged = list(by_ver.values())
+    merged.sort(key=lambda x: version_key(x["version"]), reverse=True)
+    return merged
+
+
+def _fetch_json(url, timeout=_DEFAULT_TIMEOUT):
+    sep = "&" if "?" in url else "?"
+    busted = "%s%st=%d" % (encode_url(url), sep, int(time.time()))
+    req = urllib.request.Request(
+        busted,
+        headers={
+            "User-Agent": "ShengaoPoJia-Updater/%s" % APP_VERSION,
+            "Cache-Control": "no-cache",
+            "Pragma": "no-cache",
+        },
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        raw = resp.read().decode("utf-8-sig")
+        return json.loads(raw)
+
+
+def check_update(current_version=APP_VERSION, url=UPDATE_URL, timeout=12):
+    """检查线上更新清单并返回统一结果字典"""
+    checked_at = time.strftime("%Y-%m-%d %H:%M:%S")
+    res = {
+        "has_update": False,
+        "latest": current_version,
+        "current": current_version,
+        "date": "",
+        "url": "",
+        "md5": "",
+        "size_bytes": 0,
+        "portable_url": "",
+        "portable_md5": "",
+        "notes": "",
+        "changelog": merge_changelogs([], LOCAL_CHANGELOG),
+        "force": False,
+        "error": "",
+        "checked_at": checked_at,
+    }
+    try:
+        info = _fetch_json(url, timeout=timeout)
+    except Exception as e:
+        res["error"] = "无法连接更新服务器：%s" % e
+        return res
+
+    if not isinstance(info, dict):
+        res["error"] = "更新清单格式无效"
+        return res
+
+    latest = str(info.get("version", "")).strip().lstrip("vV")
+    if not latest:
+        res["error"] = "更新清单缺少 version 字段"
+        return res
+
+    remote_log = info.get("changelog")
+    if not isinstance(remote_log, list):
+        remote_log = []
+    if not remote_log and info.get("notes"):
+        remote_log = [{
+            "version": latest,
+            "date": str(info.get("date", "")).strip(),
+            "tag": "线上最新",
+            "title": "v%s 更新说明" % latest,
+            "changes": [str(info.get("notes", "")).strip()],
+        }]
+
+    size_val = info.get("size_bytes") or info.get("size") or 0
+    try:
+        size_val = int(size_val)
+    except (TypeError, ValueError):
+        size_val = 0
+
+    res["latest"] = latest
+    res["date"] = str(info.get("date", "")).strip()
+    res["url"] = str(info.get("url", "")).strip()
+    res["md5"] = str(info.get("md5", "")).strip().lower()
+    res["size_bytes"] = size_val
+    res["portable_url"] = str(info.get("portable_url", "")).strip()
+    res["portable_md5"] = str(info.get("portable_md5", "")).strip().lower()
+    res["notes"] = str(info.get("notes", "")).strip()
+    res["force"] = bool(info.get("force", False))
+    res["changelog"] = merge_changelogs(remote_log, LOCAL_CHANGELOG)
+    res["has_update"] = version_gt(latest, current_version)
+    return res
+
+
+def download_update(
+    url,
+    dest_dir=None,
+    expected_md5="",
+    filename=None,
+    progress_cb=None,
+    cancel_event=None,
+    timeout=30,
+):
+    """流式下载安装包并校验 MD5，返回 (local_path, error_msg)"""
+    if not url:
+        return None, "更新清单未提供下载地址"
+
+    if not dest_dir:
+        dest_dir = os.path.join(tempfile.gettempdir(), "shenghao_update")
+    os.makedirs(dest_dir, exist_ok=True)
+
+    if not filename:
+        parsed_name = os.path.basename(urllib.parse.urlsplit(url).path)
+        filename = parsed_name or "ShengaoPoJia-Setup.exe"
+    final_path = os.path.join(dest_dir, filename)
+    part_path = final_path + ".part"
+
+    safe_url = encode_url(url)
+    req = urllib.request.Request(
+        safe_url,
+        headers={"User-Agent": "ShengaoPoJia-Updater/%s" % APP_VERSION},
+    )
+    try:
+        resp = urllib.request.urlopen(req, timeout=timeout)
+    except Exception as e:
+        return None, "连接下载源失败：%s" % e
+
+    total = 0
+    cl = resp.headers.get("Content-Length")
+    if cl:
+        try:
+            total = int(cl)
+        except (TypeError, ValueError):
+            total = 0
+
+    done = 0
+    start_ts = time.monotonic()
+    last_cb_ts = 0.0
+    try:
+        with resp, open(part_path, "wb") as f:
+            while True:
+                if cancel_event is not None and cancel_event.is_set():
+                    raise InterruptedError("用户已取消下载")
+                chunk = resp.read(_CHUNK_SIZE)
+                if not chunk:
+                    break
+                f.write(chunk)
+                done += len(chunk)
+                now = time.monotonic()
+                if progress_cb and (now - last_cb_ts >= 0.08 or (total and done >= total)):
+                    elapsed = max(0.001, now - start_ts)
+                    speed = done / elapsed
+                    progress_cb(done, total, speed)
+                    last_cb_ts = now
+    except InterruptedError as e:
+        _safe_remove(part_path)
+        return None, str(e)
+    except Exception as e:
+        _safe_remove(part_path)
+        return None, "下载中断：%s" % e
+
+    if expected_md5:
+        actual = md5_file(part_path)
+        if actual != expected_md5.strip().lower():
+            _safe_remove(part_path)
+            return None, "安装包 MD5 校验失败（期望 %s，实际 %s）" % (expected_md5, actual)
+
+    try:
+        if os.path.isfile(final_path):
+            os.remove(final_path)
+        os.replace(part_path, final_path)
+    except Exception as e:
+        _safe_remove(part_path)
+        return None, "保存安装包失败：%s" % e
+
+    return final_path, ""
+
+
+def _safe_remove(path):
+    try:
+        if path and os.path.exists(path):
+            os.remove(path)
+    except OSError:
+        pass
+
+
+def launch_installer(installer_path):
+    """以 /SILENT 模式拉起 Inno Setup 安装包（显示进度条，自动关旧进程并拉起新版）"""
+    if not installer_path or not os.path.isfile(installer_path):
+        return False
+    try:
+        subprocess.Popen([
+            installer_path,
+            "/SILENT",
+            "/NORESTART",
+            "/CLOSEAPPLICATIONS",
+        ])
+        return True
+    except Exception:
+        return False
+
+
+if __name__ == "__main__":
+    print(json.dumps(check_update(), ensure_ascii=False, indent=2))

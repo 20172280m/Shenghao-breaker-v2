@@ -1,11 +1,17 @@
 ; -*- coding: utf-8 -*-
-; 生蚝破甲 v2.3 · Inno Setup 安装脚本
+; 生蚝破甲 · Inno Setup 通用安装脚本（安装目录固定为 生蚝破甲.exe，支持无残留静默覆写升级）
 ; 用法: ISCC.exe 生蚝破甲-v2.3.0-setup.iss
+;       或由 publish_release.py 自动传入 /DMyAppVersion=x.y.z /DSrcExe=...
 
-#define MyAppVersion "2.3.0"
+#ifndef MyAppVersion
+  #define MyAppVersion "2.3.1"
+#endif
 #define MyAppName "生蚝破甲"
 #define MyAppPublisher "生蚝网络"
-#define MyAppExeName "生蚝破甲-v2.3.0.exe"
+#define MyAppInstalledExe "生蚝破甲.exe"
+#ifndef SrcExe
+  #define SrcExe "D:\生蚝\生蚝破甲4\dist\生蚝破甲-v" + MyAppVersion + ".exe"
+#endif
 
 [Setup]
 AppId={{ShenghaoPoJiaV23-8F2C-4B3D-9E5A-6C7D1B2E3F4A}
@@ -17,16 +23,17 @@ DefaultDirName={autopf}\生蚝破甲
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
 SetupIconFile=D:\生蚝\生蚝破甲4\policy\生蚝破甲.ico
-UninstallDisplayIcon={app}\{#MyAppExeName}
+UninstallDisplayIcon={app}\{#MyAppInstalledExe}
 ArchitecturesAllowed=x64compatible
 Compression=lzma2/max
 SolidCompression=yes
 PrivilegesRequired=lowest
 CloseApplications=force
+RestartApplications=no
 WizardStyle=modern
 ShowLanguageDialog=no
 DisableDirPage=no
-OutputBaseFilename=生蚝破甲-v2.3.0-Setup
+OutputBaseFilename=生蚝破甲-v{#MyAppVersion}-Setup
 OutputDir=D:\生蚝\生蚝破甲4\dist
 
 [Languages]
@@ -37,15 +44,16 @@ Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: 
 Name: "startmenu"; Description: "创建开始菜单快捷方式"; GroupDescription: "附加任务："; Flags: checkedonce
 
 [Files]
-Source: "D:\生蚝\生蚝破甲4\dist\生蚝破甲-v2.3.0.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SrcExe}"; DestDir: "{app}"; DestName: "{#MyAppInstalledExe}"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; Tasks: startmenu
+Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppInstalledExe}"; WorkingDir: "{app}"; Tasks: startmenu
 Name: "{group}\卸载 {#MyAppName}"; Filename: "{uninstallexe}"; Tasks: startmenu
-Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; Tasks: desktopicon; IconFilename: "{app}\{#MyAppExeName}"
+Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppInstalledExe}"; WorkingDir: "{app}"; Tasks: desktopicon; IconFilename: "{app}\{#MyAppInstalledExe}"
 
 [Run]
-Filename: "{app}\{#MyAppExeName}"; Description: "立即运行 {#MyAppName}"; Flags: nowait postinstall skipifsilent
+; 去掉 skipifsilent，确保软件内在线静默更新完成后自动拉起新版本
+Filename: "{app}\{#MyAppInstalledExe}"; Description: "立即运行 {#MyAppName}"; Flags: nowait postinstall
 
 [Code]
 function PrepareToInstall(var NeedsRestart: Boolean): String;
@@ -54,10 +62,10 @@ var
 begin
   Result := '';
   Exec(ExpandConstant('{cmd}'),
-    '/c taskkill /f /im 生蚝破甲-v2.3.0.exe >nul 2>&1',
+    '/c taskkill /f /im "生蚝破甲.exe" /im "生蚝破甲-v2.3.0.exe" /im "生蚝破甲-v2.3.1.exe" >nul 2>&1',
     '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
 end;
 
 [UninstallRun]
-Filename: "{cmd}"; Parameters: "/c taskkill /f /im 生蚝破甲-v2.3.0.exe >nul 2>&1"; \
-    Flags: runhidden runascurrentuser waituntilterminated; RunOnceId: "KillPoJiaV23"
+Filename: "{cmd}"; Parameters: "/c taskkill /f /im ""生蚝破甲.exe"" /im ""生蚝破甲-v2.3.0.exe"" /im ""生蚝破甲-v2.3.1.exe"" >nul 2>&1"; \
+    Flags: runhidden runascurrentuser waituntilterminated; RunOnceId: "KillPoJia"

@@ -16,6 +16,8 @@ import threading
 import base64
 import webbrowser
 
+import updater
+
 # 内嵌数据（build 时由 _embedded.py 注入）
 try:
     from _embedded import PS1_B64, ZIP_B64, HAS_ZIP, LOGO_B64
@@ -44,7 +46,7 @@ except ImportError:
     HAS_PIL = False
 
 
-APP_VER = "2.3.0"
+APP_VER = updater.APP_VERSION
 APP_TITLE = "生蚝破甲"
 QQ_GROUP = "767844986"
 SITE_URL = "https://shenhaox.com"
@@ -751,6 +753,14 @@ class App:
         self._current_page = "pojia"
         self._current_manual_key = "_quickstart"
 
+        # 线上更新与更新日志状态
+        self._update_info = None
+        self._update_checking = False
+        self._update_downloading = False
+        self._update_cancel_event = None
+        self._update_dialog = None
+        self._changelog = updater.merge_changelogs([], updater.LOCAL_CHANGELOG)
+
         # 过滤状态
         self._filter_mode = "all"
         self._search_var = tk.StringVar(value="")
@@ -780,6 +790,14 @@ class App:
         self.logging("[权限] 当前权限: %s" % ("管理员（全功能可用）" if is_admin() else "普通权限（规则注入仍生效，删守卫任务受限）"))
         if not self._has_skills_source():
             self.logging("[警告] 未检测到技能库（skills-pack.zip），技能库注入将跳过")
+
+        # 启动后自动静默检查更新（后台线程，不阻塞启动速度）
+        skip_upd = (
+            os.environ.get("SHENGHAO_NO_UPDATE_CHECK") == "1"
+            or "--no-update-check" in sys.argv[1:]
+        )
+        if not skip_upd:
+            self.root.after(1200, lambda: self.check_updates_async(silent=True))
 
     # ── 资源加载与环境探测 ────────────────────────────────────
     def _load_logo(self, size):
@@ -906,6 +924,16 @@ class App:
         right = tk.Frame(top, bg=Theme.SURFACE)
         right.pack(side="right", padx=18)
 
+        # 检查更新快捷胶囊
+        self.top_upd_btn = tk.Button(
+            right, text="↻ 检查更新", font=(FONT_UI, 8, "bold"),
+            fg=Theme.BLUE, bg=Theme.BLUE_SOFT, relief="flat", bd=0,
+            cursor="hand2", padx=10, pady=4,
+            activebackground="#DCEBFF", activeforeground=Theme.BLUE_DARK,
+            command=self._on_top_update_click
+        )
+        self.top_upd_btn.pack(side="left", padx=(0, 8))
+
         # 本机探测胶囊（点击重扫）
         probe_pill = tk.Frame(right, bg=Theme.TILE, highlightbackground=Theme.BORDER,
                               highlightthickness=1, cursor="hand2")
@@ -960,6 +988,7 @@ class App:
             ("pojia", "⚡", "一键破甲", "28"),
             ("skill", "🛡", "技能库管理", "11+1"),
             ("help", "📖", "使用说明书", "全集"),
+            ("update", "↻", "更新与日志", "v" + APP_VER),
             ("about", "ℹ", "关于软件", ""),
         ]
         for key, glyph, text, badge in nav_items:
@@ -1022,6 +1051,7 @@ class App:
         self._pages["pojia"] = self._build_page_pojia()
         self._pages["skill"] = self._build_page_skill()
         self._pages["help"] = self._build_page_help()
+        self._pages["update"] = self._build_page_update()
         self._pages["about"] = self._build_page_about()
 
         self._switch_page("pojia")
@@ -1966,7 +1996,467 @@ class App:
         if item:
             self._copy_text("%s\n%s\n\n%s" % item, "本页说明")
 
-    # ── 页面 4：关于软件 ──────────────────────────────────────
+    # ── 页面 4：更新与更新日志 ────────────────────────────────
+    def _build_page_update(self):
+        page = tk.Frame(self.pages_host, bg=Theme.BG)
+
+        wrap = tk.Frame(page, bg=Theme.BG)
+        wrap.pack(fill="both", expand=True, padx=14, pady=(12, 8))
+
+        # 顶部线上更新控制台卡
+        top_card = tk.Frame(wrap, bg=Theme.SURFACE, highlightbackground=Theme.BORDER,
+                            highlightthickness=1, padx=18, pady=14)
+        top_card.pack(fill="x", pady=(0, 10))
+
+        head_row = tk.Frame(top_card, bg=Theme.SURFACE)
+        head_row.pack(fill="x")
+
+        left_info = tk.Frame(head_row, bg=Theme.SURFACE)
+        left_info.pack(side="left", fill="x", expand=True)
+
+        title_row = tk.Frame(left_info, bg=Theme.SURFACE)
+        title_row.pack(anchor="w")
+        tk.Label(title_row, text="线上更新中心", font=(FONT_UI, 12, "bold"),
+                 fg=Theme.TEXT, bg=Theme.SURFACE).pack(side="left")
+        self._upd_state_badge = tk.Label(
+            title_row, text="等待检查", font=(FONT_UI, 8, "bold"),
+            fg=Theme.DIM, bg=Theme.TILE, padx=8, pady=2
+        )
+        self._upd_state_badge.pack(side="left", padx=(8, 0))
+
+        meta_row = tk.Frame(left_info, bg=Theme.SURFACE)
+        meta_row.pack(anchor="w", pady=(5, 0))
+        tk.Label(meta_row, text="当前版本：v%s" % APP_VER, font=(FONT_UI, 9, "bold"),
+                 fg=Theme.TEXT, bg=Theme.SURFACE).pack(side="left")
+        self._upd_latest_lbl = tk.Label(
+            meta_row, text="  |  线上版本：尚未检查", font=(FONT_UI, 9),
+            fg=Theme.MUTED, bg=Theme.SURFACE
+        )
+        self._upd_latest_lbl.pack(side="left")
+        self._upd_checked_lbl = tk.Label(
+            meta_row, text="  |  更新源：shenhaox.com", font=(FONT_UI, 8),
+            fg=Theme.DIM, bg=Theme.SURFACE
+        )
+        self._upd_checked_lbl.pack(side="left")
+
+        btn_row = tk.Frame(top_card, bg=Theme.SURFACE)
+        btn_row.pack(fill="x", pady=(12, 0))
+
+        self.btn_check_upd = tk.Button(
+            btn_row, text="↻ 立即检查更新", font=(FONT_UI, 9, "bold"),
+            fg=Theme.WHITE, bg=Theme.BLUE, relief="flat", bd=0,
+            cursor="hand2", padx=16, pady=7,
+            activebackground=Theme.BLUE_DARK, activeforeground=Theme.WHITE,
+            command=lambda: self.check_updates_async(silent=False)
+        )
+        self.btn_check_upd.pack(side="left", padx=(0, 8))
+
+        self.btn_do_upd = tk.Button(
+            btn_row, text="⬇ 立即下载并更新", font=(FONT_UI, 9, "bold"),
+            fg=Theme.DIM, bg=Theme.TILE, relief="flat", bd=0,
+            cursor="hand2", padx=16, pady=7, state="disabled",
+            activebackground=Theme.GREEN_DARK, activeforeground=Theme.WHITE,
+            command=self._start_update_download
+        )
+        self.btn_do_upd.pack(side="left", padx=(0, 8))
+
+        tk.Button(
+            btn_row, text="↗ 前往官网下载页", font=(FONT_UI, 9, "bold"),
+            fg=Theme.MUTED, bg=Theme.TILE, relief="flat", bd=0,
+            cursor="hand2", padx=14, pady=7,
+            activebackground=Theme.TILE_HOVER, activeforeground=Theme.TEXT,
+            command=self._open_download_page
+        ).pack(side="left")
+
+        self._upd_msg_lbl = tk.Label(
+            top_card,
+            text="每次打开软件会自动静默检查新版本；发现更新后可在此一键下载、MD5 校验并自动覆盖安装。",
+            font=(FONT_UI, 8), fg=Theme.DIM, bg=Theme.SURFACE, anchor="w", justify="left"
+        )
+        self._upd_msg_lbl.pack(fill="x", pady=(8, 0))
+
+        # 内联下载进度区（下载时展开）
+        self._upd_prog_box = tk.Frame(top_card, bg=Theme.SUBTLE, highlightbackground=Theme.BORDER,
+                                      highlightthickness=1, padx=12, pady=10)
+        prog_top = tk.Frame(self._upd_prog_box, bg=Theme.SUBTLE)
+        prog_top.pack(fill="x")
+        self._upd_prog_lbl = tk.Label(prog_top, text="准备下载...", font=(FONT_UI, 8, "bold"),
+                                      fg=Theme.TEXT, bg=Theme.SUBTLE)
+        self._upd_prog_lbl.pack(side="left")
+        self._upd_cancel_btn = tk.Button(
+            prog_top, text="取消下载", font=(FONT_UI, 7, "bold"),
+            fg=Theme.RED, bg=Theme.RED_SOFT, relief="flat", bd=0,
+            cursor="hand2", padx=8, pady=2, command=self._cancel_update_download
+        )
+        self._upd_cancel_btn.pack(side="right")
+
+        self._upd_bar = tk.Canvas(self._upd_prog_box, height=10, bg="#E2E8F0",
+                                  highlightthickness=0)
+        self._upd_bar.pack(fill="x", pady=(6, 4))
+        self._upd_bar_rect = self._upd_bar.create_rectangle(0, 0, 0, 10, fill=Theme.BLUE, width=0)
+        self._upd_speed_lbl = tk.Label(self._upd_prog_box, text="", font=(FONT_MONO, 7),
+                                       fg=Theme.DIM, bg=Theme.SUBTLE, anchor="w")
+        self._upd_speed_lbl.pack(fill="x")
+
+        # 下方版本更新日志时间线卡
+        log_card = tk.Frame(wrap, bg=Theme.SURFACE, highlightbackground=Theme.BORDER,
+                            highlightthickness=1)
+        log_card.pack(fill="both", expand=True)
+
+        lhead = tk.Frame(log_card, bg=Theme.SURFACE)
+        lhead.pack(fill="x", padx=16, pady=(10, 6))
+        tk.Label(lhead, text="版本更新日志（每次更新了什么）", font=(FONT_UI, 10, "bold"),
+                 fg=Theme.TEXT, bg=Theme.SURFACE).pack(side="left")
+        self._cl_count_lbl = tk.Label(lhead, text="", font=(FONT_UI, 8),
+                                      fg=Theme.DIM, bg=Theme.SURFACE)
+        self._cl_count_lbl.pack(side="right")
+        tk.Frame(log_card, bg=Theme.BORDER, height=1).pack(fill="x")
+
+        self._cl_scroll = ScrollCanvas(log_card, bg=Theme.SURFACE)
+        self._cl_scroll.pack(fill="both", expand=True)
+        self._render_changelog()
+        return page
+
+    def _render_changelog(self):
+        inner = self._cl_scroll.inner
+        for w in inner.winfo_children():
+            w.destroy()
+
+        items = self._changelog or []
+        self._cl_count_lbl.configure(text="共 %d 个版本记录" % len(items))
+
+        for idx, entry in enumerate(items):
+            is_cur = (entry["version"] == APP_VER)
+            is_newer = updater.version_gt(entry["version"], APP_VER)
+
+            card_bg = Theme.BLUE_SOFT if is_newer else (Theme.SUBTLE if is_cur else Theme.SURFACE)
+            border_c = Theme.BLUE if is_newer else (Theme.BLUE_BORDER if is_cur else Theme.BORDER)
+
+            card = tk.Frame(inner, bg=card_bg, highlightbackground=border_c,
+                            highlightthickness=1, padx=14, pady=10)
+            card.pack(fill="x", padx=14, pady=(10 if idx == 0 else 6, 4 if idx == len(items) - 1 else 0))
+
+            top = tk.Frame(card, bg=card_bg)
+            top.pack(fill="x")
+
+            ver_lbl = tk.Label(
+                top, text="v%s" % entry["version"], font=(FONT_UI, 10, "bold"),
+                fg=Theme.WHITE, bg=Theme.ORANGE if is_newer else (Theme.BLUE if is_cur else Theme.MUTED),
+                padx=8, pady=1
+            )
+            ver_lbl.pack(side="left")
+
+            if is_newer:
+                tk.Label(top, text="可更新", font=(FONT_UI, 7, "bold"),
+                         fg=Theme.ORANGE, bg=Theme.ORANGE_SOFT, padx=6, pady=1).pack(side="left", padx=(6, 0))
+            elif is_cur:
+                tk.Label(top, text="当前版本", font=(FONT_UI, 7, "bold"),
+                         fg=Theme.GREEN_DARK, bg=Theme.GREEN_SOFT, padx=6, pady=1).pack(side="left", padx=(6, 0))
+            elif entry.get("tag"):
+                tk.Label(top, text=entry["tag"], font=(FONT_UI, 7, "bold"),
+                         fg=Theme.DIM, bg=Theme.TILE, padx=6, pady=1).pack(side="left", padx=(6, 0))
+
+            if entry.get("date"):
+                tk.Label(top, text=entry["date"], font=(FONT_UI, 8),
+                         fg=Theme.DIM, bg=card_bg).pack(side="right")
+
+            if entry.get("title"):
+                tk.Label(card, text=entry["title"], font=(FONT_UI, 9, "bold"),
+                         fg=Theme.TEXT, bg=card_bg, anchor="w").pack(fill="x", pady=(6, 4))
+
+            for line in entry.get("changes", []):
+                tk.Label(card, text="• " + line, font=(FONT_UI, 8),
+                         fg=Theme.MUTED, bg=card_bg, anchor="w", justify="left",
+                         wraplength=760).pack(fill="x", pady=1)
+
+        self._cl_scroll.rebind_children()
+        self._cl_scroll.scroll_top()
+
+    # ── 线上更新检查 / 提示弹窗 / 下载与安装 ──────────────────
+    def _on_top_update_click(self):
+        if self._update_info and self._update_info.get("has_update"):
+            self._switch_page("update")
+            self._show_update_dialog(self._update_info)
+        else:
+            self._switch_page("update")
+            self.check_updates_async(silent=False)
+
+    def _open_download_page(self):
+        url = updater.DOWNLOAD_PAGE_URL
+        try:
+            webbrowser.open(url)
+            self.logging("[更新] 已打开官网下载页：%s" % url)
+        except Exception:
+            self._copy_text(url, "官网下载页地址")
+
+    def _set_nav_update_badge(self, text, bg, fg):
+        item = self._nav_btns.get("update")
+        if not item:
+            return
+        _, _, _, bdg = item
+        if bdg is not None:
+            bdg.configure(text=text, bg=bg, fg=fg)
+
+    def check_updates_async(self, silent=True):
+        if self._update_checking:
+            return
+        self._update_checking = True
+        self.btn_check_upd.configure(state="disabled", text="检测中...")
+        self.top_upd_btn.configure(text="检测中...", fg=Theme.MUTED, bg=Theme.TILE)
+        self._upd_state_badge.configure(text="检测中", fg=Theme.BLUE, bg=Theme.BLUE_SOFT)
+        if not silent:
+            self.logging("[更新] 正在连接 %s 检查新版本..." % updater.UPDATE_URL)
+
+        def worker():
+            res = updater.check_update(current_version=APP_VER)
+            self.root.after(0, lambda: self._on_update_result(res, silent=silent))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_update_result(self, res, silent=True):
+        self._update_checking = False
+        self._update_info = res
+        self.btn_check_upd.configure(state="normal", text="↻ 立即检查更新")
+
+        # 合并刷新更新日志
+        if res.get("changelog"):
+            self._changelog = res["changelog"]
+            self._render_changelog()
+
+        if res.get("error"):
+            err = res["error"]
+            self.top_upd_btn.configure(text="↻ 检查更新", fg=Theme.BLUE, bg=Theme.BLUE_SOFT)
+            self._upd_state_badge.configure(text="检查失败", fg=Theme.RED, bg=Theme.RED_SOFT)
+            self._upd_latest_lbl.configure(text="  |  线上版本：连接失败")
+            self._upd_checked_lbl.configure(text="  |  检测时间：%s" % res.get("checked_at", ""))
+            self._upd_msg_lbl.configure(text=err, fg=Theme.RED)
+            self.logging("[更新] [警告] %s" % err)
+            if not silent:
+                self._toast("检查更新失败", err, error=True)
+            return
+
+        latest = res["latest"]
+        self._upd_latest_lbl.configure(text="  |  线上版本：v%s" % latest)
+        self._upd_checked_lbl.configure(text="  |  上次检测：%s" % res.get("checked_at", ""))
+
+        if res.get("has_update"):
+            size_txt = updater.format_size(res.get("size_bytes", 0))
+            self.top_upd_btn.configure(text="★ 发现 v%s" % latest, fg=Theme.WHITE, bg=Theme.ORANGE)
+            self._set_nav_update_badge("NEW", Theme.RED, Theme.WHITE)
+            self._upd_state_badge.configure(text="发现新版本", fg=Theme.ORANGE, bg=Theme.ORANGE_SOFT)
+            self._upd_msg_lbl.configure(
+                text="发现新版本 v%s（当前 v%s，大小 %s）。点击「立即下载并更新」自动下载、校验 MD5 并覆盖安装。" % (latest, APP_VER, size_txt),
+                fg=Theme.ORANGE
+            )
+            self.btn_do_upd.configure(
+                state="normal", text="⬇ 立即下载并更新 v%s" % latest,
+                bg=Theme.GREEN, fg=Theme.WHITE
+            )
+            self.logging("[更新] [提示] 发现新版本 v%s（当前 v%s）" % (latest, APP_VER))
+            self._show_update_dialog(res)
+        else:
+            self.top_upd_btn.configure(text="↻ 检查更新", fg=Theme.BLUE, bg=Theme.BLUE_SOFT)
+            self._set_nav_update_badge("v" + APP_VER, Theme.TILE, Theme.DIM)
+            self._upd_state_badge.configure(text="已是最新", fg=Theme.GREEN_DARK, bg=Theme.GREEN_SOFT)
+            self._upd_msg_lbl.configure(
+                text="当前已是最新版本 v%s，无需更新。" % APP_VER,
+                fg=Theme.GREEN_DARK
+            )
+            self.btn_do_upd.configure(
+                state="disabled", text="已是最新版本",
+                bg=Theme.TILE, fg=Theme.DIM
+            )
+            self.logging("[更新] 当前已是最新版本 v%s" % APP_VER)
+            if not silent:
+                self._toast("已是最新版本", "当前版本 v%s 已是线上最新版，无需更新。" % APP_VER)
+
+    def _show_update_dialog(self, res):
+        """弹出「发现新版本」对话框（防重复弹出）"""
+        if self._update_dialog is not None:
+            try:
+                if self._update_dialog.winfo_exists():
+                    self._update_dialog.lift()
+                    self._update_dialog.focus_force()
+                    return
+            except tk.TclError:
+                pass
+
+        latest = res.get("latest", "")
+        date_txt = res.get("date", "")
+        size_txt = updater.format_size(res.get("size_bytes", 0))
+
+        # 取新版对应的更新条目
+        entry = None
+        for item in res.get("changelog", []):
+            if item.get("version") == latest:
+                entry = item
+                break
+        changes = (entry or {}).get("changes") or ([res["notes"]] if res.get("notes") else ["优化体验并修复已知问题"])
+        title_line = (entry or {}).get("title") or "发现可安装的新版本"
+
+        dlg = tk.Toplevel(self.root)
+        self._update_dialog = dlg
+        dlg.title("发现新版本 · v%s" % latest)
+        dlg.geometry("480x380")
+        dlg.minsize(420, 320)
+        dlg.configure(bg=Theme.SURFACE)
+        dlg.transient(self.root)
+        dlg.grab_set()
+
+        # 顶部彩条
+        tk.Frame(dlg, bg=Theme.BLUE, height=4).pack(fill="x")
+
+        head = tk.Frame(dlg, bg=Theme.SURFACE, padx=20, pady=14)
+        head.pack(fill="x")
+        tk.Label(head, text="发现新版本 v%s" % latest, font=(FONT_UI, 14, "bold"),
+                 fg=Theme.TEXT, bg=Theme.SURFACE).pack(anchor="w")
+        sub = "当前 v%s  →  最新 v%s" % (APP_VER, latest)
+        if date_txt:
+            sub += "  ·  " + date_txt
+        if res.get("size_bytes"):
+            sub += "  ·  " + size_txt
+        tk.Label(head, text=sub, font=(FONT_UI, 8, "bold"),
+                 fg=Theme.BLUE, bg=Theme.BLUE_SOFT, padx=8, pady=2).pack(anchor="w", pady=(6, 0))
+        tk.Label(head, text=title_line, font=(FONT_UI, 9, "bold"),
+                 fg=Theme.MUTED, bg=Theme.SURFACE).pack(anchor="w", pady=(8, 0))
+
+        # 变更内容
+        box = scrolledtext.ScrolledText(
+            dlg, font=(FONT_UI, 9), wrap="word",
+            bg=Theme.SUBTLE, fg=Theme.TEXT, relief="flat", bd=0,
+            padx=14, pady=10, height=8
+        )
+        box.pack(fill="both", expand=True, padx=20, pady=(0, 12))
+        for line in changes:
+            box.insert("end", "• " + line + "\n\n")
+        box.configure(state="disabled")
+
+        # 按钮栏
+        foot = tk.Frame(dlg, bg=Theme.SUBTLE, highlightbackground=Theme.BORDER,
+                        highlightthickness=1, padx=16, pady=10)
+        foot.pack(fill="x", side="bottom")
+
+        def _do_now():
+            dlg.destroy()
+            self._switch_page("update")
+            self._start_update_download()
+
+        def _open_web():
+            self._open_download_page()
+
+        tk.Button(
+            foot, text="⬇ 立即下载并更新", font=(FONT_UI, 9, "bold"),
+            fg=Theme.WHITE, bg=Theme.GREEN, relief="flat", bd=0,
+            cursor="hand2", padx=16, pady=7,
+            activebackground=Theme.GREEN_DARK, activeforeground=Theme.WHITE,
+            command=_do_now
+        ).pack(side="right")
+
+        tk.Button(
+            foot, text="稍后提醒", font=(FONT_UI, 9),
+            fg=Theme.MUTED, bg=Theme.TILE, relief="flat", bd=0,
+            cursor="hand2", padx=12, pady=7,
+            activebackground=Theme.TILE_HOVER, command=dlg.destroy
+        ).pack(side="right", padx=(0, 8))
+
+        tk.Button(
+            foot, text="浏览器下载", font=(FONT_UI, 8, "bold"),
+            fg=Theme.BLUE, bg=Theme.BLUE_SOFT, relief="flat", bd=0,
+            cursor="hand2", padx=10, pady=7, command=_open_web
+        ).pack(side="left")
+
+    def _start_update_download(self):
+        if self._update_downloading:
+            return
+        info = self._update_info
+        if not info or not info.get("has_update"):
+            self.check_updates_async(silent=False)
+            return
+        dl_url = info.get("url", "")
+        if not dl_url:
+            self._toast("无法下载", "更新清单未包含安装包下载地址，请前往官网下载页手动下载。", error=True)
+            return
+
+        self._update_downloading = True
+        self._update_cancel_event = threading.Event()
+        self.btn_do_upd.configure(state="disabled", text="正在下载...", bg=Theme.ORANGE, fg=Theme.WHITE)
+        self.btn_check_upd.configure(state="disabled")
+        self._upd_prog_box.pack(fill="x", pady=(10, 0))
+        self._upd_prog_lbl.configure(text="正在连接下载源...", fg=Theme.TEXT)
+        self._upd_speed_lbl.configure(text="")
+        self._set_prog_bar(0)
+        self.logging("[更新] 开始下载 v%s：%s" % (info["latest"], dl_url))
+
+        def _prog(done, total, speed):
+            self.root.after(0, lambda: self._update_download_progress(done, total, speed))
+
+        def worker():
+            path, err = updater.download_update(
+                url=dl_url,
+                expected_md5=info.get("md5", ""),
+                progress_cb=_prog,
+                cancel_event=self._update_cancel_event,
+            )
+            self.root.after(0, lambda: self._on_download_done(path, err, info))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _set_prog_bar(self, ratio):
+        ratio = max(0.0, min(1.0, ratio))
+        w = max(1, self._upd_bar.winfo_width())
+        self._upd_bar.coords(self._upd_bar_rect, 0, 0, int(w * ratio), 10)
+
+    def _update_download_progress(self, done, total, speed):
+        if total > 0:
+            pct = done * 100.0 / total
+            self._set_prog_bar(done / float(total))
+            self._upd_prog_lbl.configure(
+                text="正在下载：%.1f%%（%s / %s）" % (pct, updater.format_size(done), updater.format_size(total))
+            )
+        else:
+            self._upd_prog_lbl.configure(text="正在下载：%s" % updater.format_size(done))
+        self._upd_speed_lbl.configure(text="实时速率：%s/s" % updater.format_size(speed))
+
+    def _cancel_update_download(self):
+        if self._update_cancel_event is not None:
+            self._update_cancel_event.set()
+            self._upd_prog_lbl.configure(text="正在取消下载...", fg=Theme.ORANGE)
+
+    def _on_download_done(self, path, err, info):
+        self._update_downloading = False
+        self.btn_check_upd.configure(state="normal")
+        if err or not path:
+            self._upd_prog_lbl.configure(text=err or "下载失败", fg=Theme.RED)
+            self._upd_speed_lbl.configure(text="")
+            self.btn_do_upd.configure(
+                state="normal", text="↻ 重试下载 v%s" % info.get("latest", ""),
+                bg=Theme.GREEN, fg=Theme.WHITE
+            )
+            self.logging("[更新] [错误] %s" % (err or "下载失败"))
+            if "取消" not in (err or ""):
+                self._toast("下载失败", err or "未知错误", error=True)
+            return
+
+        self._set_prog_bar(1.0)
+        self._upd_prog_lbl.configure(text="下载并校验完成！", fg=Theme.GREEN_DARK)
+        self._upd_speed_lbl.configure(text="已保存：%s" % path)
+        self.logging("[更新] [OK] 安装包下载并校验完成：%s" % path)
+
+        if messagebox.askyesno(
+            "%s · 准备安装更新" % APP_TITLE,
+            "新版本 v%s 已下载并通过 MD5 校验！\n\n点击「是」将关闭当前窗口，自动覆盖安装并启动新版。" % info.get("latest", "")
+        ):
+            if updater.launch_installer(path):
+                self.root.after(200, self.root.destroy)
+            else:
+                self._toast("启动安装器失败", "请手动运行：\n%s" % path, error=True)
+        else:
+            self.btn_do_upd.configure(
+                state="normal", text="⬇ 立即下载并更新 v%s" % info.get("latest", ""),
+                bg=Theme.GREEN, fg=Theme.WHITE
+            )
+
+    # ── 页面 5：关于软件 ──────────────────────────────────────
     def _build_page_about(self):
         page = tk.Frame(self.pages_host, bg=Theme.BG)
 
@@ -2044,6 +2534,13 @@ class App:
             cursor="hand2", padx=14, pady=7,
             activebackground=Theme.TILE_HOVER,
             command=self._open_site
+        ).pack(side="left", padx=(0, 8))
+        tk.Button(
+            crow, text="↻ 检查更新与日志", font=(FONT_UI, 9, "bold"),
+            fg=Theme.GREEN_DARK, bg=Theme.GREEN_SOFT, relief="flat", bd=0,
+            cursor="hand2", padx=14, pady=7,
+            activebackground="#D1FAE5",
+            command=lambda: self._switch_page("update")
         ).pack(side="left")
         return page
 

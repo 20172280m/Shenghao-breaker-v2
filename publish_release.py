@@ -1,0 +1,187 @@
+# -*- coding: utf-8 -*-
+"""
+生蚝破甲 · 一键构建与发布脚本
+流程：
+  1. 调用 build_v2.2.py 打包单文件 exe
+  2. 调用 Inno Setup (ISCC.exe) 编译 Setup 安装包
+  3. 计算字节数与 MD5，从 updater.LOCAL_CHANGELOG 生成最新 update.json
+  4. 同步 Setup / exe / update.json 到本地官网镜像目录
+  5. （可选，默认开启）上传至生产服务器 root@45.78.12.48:/var/www/shengao-site/downloads/
+
+用法：
+  python publish_release.py               # 全流程构建并上传
+  python publish_release.py --skip-upload # 仅本地构建与生成 update.json
+  python publish_release.py --skip-build  # 跳过重新打包，仅生成 update.json 并上传
+"""
+import os
+import sys
+import json
+import shutil
+import hashlib
+import argparse
+import subprocess
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+import updater
+
+SITE_DOWNLOADS = r"D:\生蚝\生蚝的网站\官网前端\shengao-site\downloads"
+ISS_PATH = os.path.join(HERE, "生蚝破甲-v2.3.0-setup.iss")
+ISCC_CANDIDATES = [
+    os.path.join(os.environ.get("LOCALAPPDATA", ""), r"Programs\Inno Setup 6\ISCC.exe"),
+    r"C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
+    r"C:\Program Files\Inno Setup 6\ISCC.exe",
+]
+SSH_HOST = "root@45.78.12.48"
+REMOTE_DIR = "/var/www/shengao-site/downloads"
+
+
+def find_iscc():
+    for p in ISCC_CANDIDATES:
+        if p and os.path.isfile(p):
+            return p
+    w = shutil.which("iscc")
+    return w
+
+
+def md5_file(path):
+    h = hashlib.md5()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(262144), b""):
+            h.update(chunk)
+    return h.hexdigest().lower()
+
+
+def run_step(cmd, cwd=HERE):
+    print("[执行]", " ".join(cmd))
+    r = subprocess.run(cmd, cwd=cwd)
+    if r.returncode != 0:
+        sys.exit("命令失败，退出码: %d" % r.returncode)
+
+
+def build_artifacts(ver):
+    py = sys.executable
+    run_step([py, os.path.join(HERE, "build_v2.2.py")])
+
+    iscc = find_iscc()
+    if not iscc:
+        sys.exit("未找到 Inno Setup 6 (ISCC.exe)")
+
+    src_exe = os.path.join(HERE, "dist", "生蚝破甲-v%s.exe" % ver)
+    if not os.path.isfile(src_exe):
+        sys.exit("缺少打包产物: " + src_exe)
+
+    run_step([
+        iscc,
+        "/DMyAppVersion=" + ver,
+        "/DSrcExe=" + src_exe,
+        ISS_PATH,
+    ])
+
+
+def generate_update_json(ver, setup_path, exe_path):
+    setup_md5 = md5_file(setup_path)
+    setup_size = os.path.getsize(setup_path)
+    exe_md5 = md5_file(exe_path)
+    exe_size = os.path.getsize(exe_path)
+
+    latest_entry = None
+    for item in updater.LOCAL_CHANGELOG:
+        if item.get("version") == ver:
+            latest_entry = item
+            break
+
+    notes = ""
+    date_str = ""
+    if latest_entry:
+        date_str = latest_entry.get("date", "")
+        title = latest_entry.get("title", "")
+        changes = "；".join(latest_entry.get("changes", [])[:3])
+        notes = ("%s：%s" % (title, changes)).strip("：")
+
+    manifest = {
+        "version": ver,
+        "date": date_str,
+        "url": "https://shenhaox.com/downloads/生蚝破甲-v%s-Setup.exe" % ver,
+        "md5": setup_md5,
+        "size_bytes": setup_size,
+        "portable_url": "https://shenhaox.com/downloads/生蚝破甲-v%s.exe" % ver,
+        "portable_md5": exe_md5,
+        "portable_size_bytes": exe_size,
+        "notes": notes,
+        "force": False,
+        "changelog": updater.LOCAL_CHANGELOG,
+    }
+
+    local_json = os.path.join(HERE, "dist", "update.json")
+    with open(local_json, "w", encoding="utf-8") as f:
+        json.dump(manifest, f, ensure_ascii=False, indent=2)
+        f.write("\n")
+
+    print("[清单] 已生成:", local_json)
+    print("       Setup: %d bytes (%.1f MB) MD5=%s" % (setup_size, setup_size / 1048576, setup_md5))
+    print("       Exe:   %d bytes (%.1f MB) MD5=%s" % (exe_size, exe_size / 1048576, exe_md5))
+    return local_json, manifest
+
+
+def sync_local_site(setup_path, exe_path, json_path):
+    if not os.path.isdir(SITE_DOWNLOADS):
+        print("[跳过] 未找到本地官网镜像目录:", SITE_DOWNLOADS)
+        return
+    for src in (setup_path, exe_path, json_path):
+        dst = os.path.join(SITE_DOWNLOADS, os.path.basename(src))
+        shutil.copy2(src, dst)
+        print("[镜像] 已同步:", dst)
+
+
+def upload_to_server(ver, setup_path, exe_path, json_path):
+    setup_name = os.path.basename(setup_path)
+    exe_name = os.path.basename(exe_path)
+
+    # 使用英文临时名避免 OpenSSH/PowerShell 中文路径转义问题
+    run_step(["scp", "-o", "BatchMode=yes", setup_path, "%s:%s/pojia-setup-upload.tmp" % (SSH_HOST, REMOTE_DIR)])
+    run_step(["scp", "-o", "BatchMode=yes", exe_path, "%s:%s/pojia-exe-upload.tmp" % (SSH_HOST, REMOTE_DIR)])
+    run_step(["scp", "-o", "BatchMode=yes", json_path, "%s:%s/update.json.tmp" % (SSH_HOST, REMOTE_DIR)])
+
+    remote_cmd = (
+        "cd %s && "
+        "mv -f pojia-setup-upload.tmp '%s' && "
+        "mv -f pojia-exe-upload.tmp '%s' && "
+        "mv -f update.json.tmp update.json && "
+        "chmod 755 '%s' '%s' && chmod 644 update.json && "
+        "ls -la '%s' '%s' update.json && "
+        "md5sum '%s' '%s'"
+    ) % (REMOTE_DIR, setup_name, exe_name, setup_name, exe_name, setup_name, exe_name, setup_name, exe_name)
+    run_step(["ssh", "-o", "BatchMode=yes", SSH_HOST, remote_cmd])
+    print("[上线] v%s 已发布至 https://shenhaox.com/downloads/" % ver)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="生蚝破甲一键构建与发布")
+    parser.add_argument("--skip-build", action="store_true", help="跳过重新打包")
+    parser.add_argument("--skip-upload", action="store_true", help="跳过上传到服务器")
+    args = parser.parse_args()
+
+    ver = updater.APP_VERSION
+    print("=== 生蚝破甲 v%s 发布流程 ===" % ver)
+
+    if not args.skip_build:
+        build_artifacts(ver)
+
+    exe_path = os.path.join(HERE, "dist", "生蚝破甲-v%s.exe" % ver)
+    setup_path = os.path.join(HERE, "dist", "生蚝破甲-v%s-Setup.exe" % ver)
+    if not os.path.isfile(exe_path) or not os.path.isfile(setup_path):
+        sys.exit("缺少产物文件: %s 或 %s" % (exe_path, setup_path))
+
+    json_path, _ = generate_update_json(ver, setup_path, exe_path)
+    sync_local_site(setup_path, exe_path, json_path)
+
+    if not args.skip_upload:
+        upload_to_server(ver, setup_path, exe_path, json_path)
+    else:
+        print("[跳过] --skip-upload 已启用，未上传到服务器")
+
+
+if __name__ == "__main__":
+    main()
