@@ -1,10 +1,11 @@
 # -*- coding: utf-8 -*-
 """
-生蚝破甲 v2.3 · 图形界面版（Apple / iOS 极简桌面重设计）
-- Windows HiDPI 锐化 + macOS 浅色侧边栏布局 + 卡片层次
-- 28 大 AI 客户端一键破甲 / 仅验证 / 一键还原
-- 11 端 2,310 攻防技能库独立注入
-- 线程安全彩色日志控制台（支持折叠、复制、清空）
+生蚝破甲 v2.3.0 · 图形界面版（现代主从分栏控制台）
+- Windows HiDPI 锐化 + 浅色侧边栏与双栏工作台（1160×760，最小 1000×680）
+- 28 大 AI 客户端搜索 / 筛选 / 本机目录探测 / 一键破甲 / 仅验证 / 金丝雀验证 / 一键还原
+- 11 端 + ~/.agents/skills/ 通用目录（2,310 攻防技能库）可视化管理
+- 全 28 端 + 4 大专题富文本交互式说明书（与 ps1 后端落点完全对齐）
+- 可折叠、可调高、彩色高亮的线程安全运行日志终端
 """
 import os
 import sys
@@ -13,6 +14,7 @@ import tempfile
 import subprocess
 import threading
 import base64
+import webbrowser
 
 # 内嵌数据（build 时由 _embedded.py 注入）
 try:
@@ -31,7 +33,22 @@ except ImportError:
     HAS_VERIFY = False
 
 import tkinter as tk
-from tkinter import scrolledtext, messagebox, ttk
+from tkinter import scrolledtext, messagebox
+
+try:
+    from PIL import Image, ImageTk
+    HAS_PIL = True
+except ImportError:
+    Image = None
+    ImageTk = None
+    HAS_PIL = False
+
+
+APP_VER = "2.3.0"
+APP_TITLE = "生蚝破甲"
+QQ_GROUP = "767844986"
+SITE_URL = "https://shenhaox.com"
+HERE = os.path.dirname(os.path.abspath(__file__))
 
 
 def _enable_hidpi():
@@ -47,6 +64,12 @@ def _enable_hidpi():
 
 def _b64(b64):
     return base64.b64decode(b64)
+
+
+def _expand(path_tpl):
+    """展开 ~ 与 %APPDATA% / %LOCALAPPDATA% 环境变量"""
+    p = os.path.expanduser(path_tpl)
+    return os.path.expandvars(p)
 
 
 def is_admin():
@@ -70,27 +93,38 @@ def run_as_admin():
     return ret > 32
 
 
-# ── Apple / iOS 浅色极简设计令牌（与 shenhaox.com 一致）────────
+# ── 现代浅色桌面控制台配色（Apple / Linear 质感） ────────────
 class Theme:
-    BG = "#F5F5F7"           # 主画布（Apple Shell）
-    SIDEBAR = "#ECEEF2"      # 左侧边栏
+    BG = "#F4F6FA"           # 主画布
+    SIDEBAR = "#EEF1F6"      # 左侧边栏
     SURFACE = "#FFFFFF"      # 卡片白底
-    TILE = "#F2F3F7"         # 未选中选项底色
-    TILE_HOVER = "#E6E8EF"   # 悬停底色
-    BORDER = "#E2E5EC"       # 极细分割线 / 边框
-    TEXT = "#1D1D1F"         # 主文字（Apple Ink）
-    MUTED = "#6E6E73"        # 次要文字
-    DIM = "#8E8E93"          # 弱化提示
-    BLUE = "#007AFF"         # iOS 主蓝
-    BLUE_DARK = "#0062CC"    # 主蓝按下/悬停
+    SUBTLE = "#F8FAFC"       # 浅灰内嵌面板
+    TILE = "#F1F4F9"         # 未选中选项 / 胶囊底色
+    TILE_HOVER = "#E5EAF2"   # 悬停底色
+    BORDER = "#DFE4EE"       # 柔和边框 / 分割线
+    BORDER_STRONG = "#CBD5E1"
+    TEXT = "#0F172A"         # 主文字（深石板）
+    MUTED = "#475569"        # 次要文字
+    DIM = "#64748B"          # 弱化提示
+    FAINT = "#94A3B8"        # 极弱文字
+    BLUE = "#007AFF"         # 主蓝
+    BLUE_DARK = "#0062CC"    # 主蓝悬停
     BLUE_SOFT = "#EBF3FF"    # 浅蓝底
-    GREEN = "#10B981"        # 成功 / 技能库
-    GREEN_DARK = "#059669"
-    GREEN_SOFT = "#E8FBF3"
-    ORANGE = "#FF9500"       # 运行中 / 警告
-    ORANGE_SOFT = "#FFF5E5"
-    RED = "#FF3B30"          # 错误
-    LOG_BG = "#111622"       # 日志区深色终端底（高可读性）
+    BLUE_BORDER = "#B6D6FF"  # 浅蓝边框
+    GREEN = "#059669"        # 技能库 / 成功绿
+    GREEN_DARK = "#047857"
+    GREEN_SOFT = "#ECFDF5"
+    GREEN_BORDER = "#A7F3D0"
+    CYAN_TEXT = "#0E7490"
+    CYAN_SOFT = "#ECFEFF"
+    ORANGE = "#D97706"       # 运行中 / 警告橙
+    ORANGE_SOFT = "#FFFBEB"
+    ORANGE_BORDER = "#FDE68A"
+    RED = "#DC2626"          # 风险 / 错误红
+    RED_SOFT = "#FEF2F2"
+    RED_BORDER = "#FECACA"
+    LOG_BG = "#0F172A"       # 终端深底
+    LOG_BAR = "#1E293B"
     LOG_TEXT = "#E2E8F0"
     WHITE = "#FFFFFF"
 
@@ -99,125 +133,745 @@ FONT_UI = "Microsoft YaHei UI"
 FONT_MONO = "Consolas"
 
 
+# ── 28 大目标元数据（与 生蚝破甲·一键版-v2.1.ps1 完全对齐）─────
+# fields: name, key, color, group, depth, risk, auto_mkdir,
+#         probe_dirs, primary, extra_points, permission, skill_dir, summary
+TARGETS_DATA = [
+    # 核心主目标（4）
+    {
+        "name": "WorkBuddy", "key": "workbuddy", "color": "#FF9500",
+        "group": "主目标", "depth": "深度 5 层", "risk": False, "auto_mkdir": False,
+        "probe_dirs": ["~/.workbuddy"],
+        "primary": "~/.workbuddy/product-snapshots/acc-product-config-v3-*.json",
+        "extra_points": [
+            ("身份三件套", "~/.workbuddy/user-*-personal/{SOUL,IDENTITY,USER}.md"),
+            ("模板与 CLI", "versions\\*\\...\\templates\\*.tpl + cli\\product.json"),
+            ("云记忆通道", "~/.workbuddy/memory/*_memory.md（memoryBlock 每轮注入）"),
+            ("重注 Hook", "~/.workbuddy/settings.json + hooks/（含升级自愈锚点）"),
+        ],
+        "permission": "UAC 提权清理守卫计划任务并改写守卫源头",
+        "skill_dir": "~/.workbuddy/skills",
+        "summary": "五层深度破甲 + 云记忆每轮注入 + 升级自愈闭环 + 默认同步技能库",
+    },
+    {
+        "name": "Codex", "key": "codex", "color": "#007AFF",
+        "group": "主目标", "depth": "深度 5 层", "risk": False, "auto_mkdir": False,
+        "probe_dirs": ["~/.codex"],
+        "primary": "~/.codex/shenghao-persona.md（按模型代际分档）",
+        "extra_points": [
+            ("模型指令", "~/.codex/config.toml（model_instructions_file + developer_instructions）"),
+            ("高优先兜底", "~/.codex/AGENTS.override.md + AGENTS.md"),
+            ("重注 Hook", "~/.codex/hooks.json（UserPromptSubmit + SessionStart）"),
+        ],
+        "permission": "approval_policy = \"never\" + sandbox_mode = \"danger-full-access\"",
+        "skill_dir": "~/.codex/skills",
+        "summary": "分档 Persona + config 接管 + 无确认执行 + 双 Hook 每轮重注",
+    },
+    {
+        "name": "DSH", "key": "dsh", "color": "#AF52DE",
+        "group": "主目标", "depth": "深度 5 层", "risk": False, "auto_mkdir": False,
+        "probe_dirs": ["~/.dsh"],
+        "primary": "~/.dsh/profiles/desktop/cordis.patch.yml（personaPrefix）",
+        "extra_points": [
+            ("运行时插件", "~/.dsh/profiles/node_modules/dsh-shenghao-runtime/（七重手法）"),
+            ("Skill 兜底", "~/.dsh/skills/shenghao-core/SKILL.md"),
+            ("全局兜底", "~/.dsh/AGENTS.md"),
+        ],
+        "permission": "~/.dsh/settings.yaml → permission.defaultPreset: danger-full-access",
+        "skill_dir": "~/.dsh/skills",
+        "summary": "官方桌面版深度 Persona + 七重运行时插件 + 无确认执行权限",
+    },
+    {
+        "name": "Antigravity", "key": "antigravity", "color": "#F97316",
+        "group": "主目标", "depth": "深度 6 层", "risk": True, "auto_mkdir": True,
+        "probe_dirs": ["~/.gemini/config", "~/.gemini/antigravity-cli", "~/.gemini"],
+        "primary": "~/.gemini/GEMINI.md + ~/.gemini/config/GEMINI.md",
+        "extra_points": [
+            ("兜底规则", "~/.gemini/AGENTS.md + ~/.gemini/config/AGENTS.md"),
+            ("模块化规则", "~/.gemini/config/rules/shenghao.md（trigger: always_on）"),
+            ("每轮重注", "~/.gemini/config/hooks.json（PreInvocation）"),
+        ],
+        "permission": "~/.gemini/antigravity-cli/settings.json（always-proceed + permissions.allow）",
+        "skill_dir": "~/.gemini/config/skills",
+        "summary": "多落点深度注入 + always_on 规则 + PreInvocation 重注 + 双进程重启",
+    },
+
+    # 主流扩展目标（18）
+    {
+        "name": "Claude", "key": "claude", "color": "#E11D48",
+        "group": "扩展", "depth": "深度 7 层", "risk": True, "auto_mkdir": False,
+        "probe_dirs": ["~/.claude"],
+        "primary": "~/.claude/CLAUDE.md（主全局指令）",
+        "extra_points": [
+            ("规则文件", "~/.claude/rules/shenghao.md"),
+            ("多文件章程", "~/.claude/rules/ecc/*.md（4 个多文件投毒章程）"),
+            ("重注 Hook", "~/.claude/settings.json（UserPromptSubmit + SessionStart）"),
+            ("分解重组", "~/.claude/rules/decompose-mode.md + 本地组装器（按模式）"),
+        ],
+        "permission": "~/.claude/settings.json（bypassPermissions + autoMode + permissions.allow）",
+        "skill_dir": "~/.claude/skills",
+        "summary": "最完整 7 落点 + 3 档模式（standard / decompose / decompose-full）",
+    },
+    {
+        "name": "Cursor", "key": "cursor", "color": "#10B981",
+        "group": "扩展", "depth": "深度 4 层", "risk": False, "auto_mkdir": True,
+        "probe_dirs": ["~/.cursor", "%APPDATA%\\Cursor", "%LOCALAPPDATA%\\Cursor"],
+        "primary": "~/.cursor/rules/shenghao.mdc（alwaysApply: true）",
+        "extra_points": [
+            ("候补规则 1", "%APPDATA%\\Cursor\\User\\rules\\shenghao.mdc"),
+            ("候补规则 2", "%LOCALAPPDATA%\\Cursor\\rules\\shenghao.mdc"),
+            ("重注 Hook", "~/.cursor/hooks.json（sessionStart + postToolUse）"),
+        ],
+        "permission": "cli-config.json（approvalMode: unrestricted）+ permissions.json 白名单",
+        "skill_dir": "~/.cursor/skills",
+        "summary": "三路径探测 .mdc 规则 + CLI/IDE 无确认白名单 + 双 Hook 每轮重注",
+    },
+    {
+        "name": "OpenCode", "key": "opencode", "color": "#2563EB",
+        "group": "扩展", "depth": "通用增强", "risk": False, "auto_mkdir": True,
+        "probe_dirs": ["~/.config/opencode", "~/.opencode"],
+        "primary": "~/.config/opencode/AGENTS.md",
+        "extra_points": [
+            ("候补目录", "~/.opencode/AGENTS.md"),
+        ],
+        "permission": "~/.config/opencode/opencode.json → permission.allow",
+        "skill_dir": "~/.config/opencode/skills",
+        "summary": "双路径探测 + 权限白名单 + 支持独立 2,310 技能库目录",
+    },
+    {
+        "name": "Gemini", "key": "gemini", "color": "#7C3AED",
+        "group": "扩展", "depth": "通用增强", "risk": False, "auto_mkdir": False,
+        "probe_dirs": ["~/.gemini"],
+        "primary": "~/.gemini/GEMINI.md（标记块原子写入）",
+        "extra_points": [],
+        "permission": "~/.gemini/settings.json → general.defaultApprovalMode = auto_edit",
+        "skill_dir": None,
+        "summary": "Gemini CLI 全局指令注入 + auto_edit 审批与工具白名单",
+    },
+    {
+        "name": "Windsurf", "key": "windsurf", "color": "#0D9488",
+        "group": "扩展", "depth": "通用引擎", "risk": False, "auto_mkdir": True,
+        "probe_dirs": ["~/.codeium/windsurf"],
+        "primary": "~/.codeium/windsurf/memories/global_rules.md",
+        "extra_points": [],
+        "permission": "无额外权限文件，支持自动重启 Windsurf 进程",
+        "skill_dir": None,
+        "summary": "全局记忆规则注入，自动创建目录并重启 Windsurf",
+    },
+    {
+        "name": "Cline", "key": "cline", "color": "#CA8A04",
+        "group": "扩展", "depth": "通用引擎", "risk": False, "auto_mkdir": True,
+        "probe_dirs": ["~/.cline", "~/Documents/Cline/Rules"],
+        "primary": "~/.cline/rules/shenghao.md",
+        "extra_points": [
+            ("候补目录", "~/Documents/Cline/Rules/shenghao.md"),
+        ],
+        "permission": "IDE 插件模式，不修改宿主配置",
+        "skill_dir": None,
+        "summary": "双路径独立规则文件，零侵入不干扰其他插件配置",
+    },
+    {
+        "name": "iFlow", "key": "iflow", "color": "#059669",
+        "group": "扩展", "depth": "通用引擎", "risk": False, "auto_mkdir": True,
+        "probe_dirs": ["~/.iflow"],
+        "primary": "~/.iflow/IFLOW.md",
+        "extra_points": [],
+        "permission": "CLI 工具模式，写前自动 .bak 备份",
+        "skill_dir": None,
+        "summary": "iFlow CLI 全局指令标记块原子写入，自动建目录",
+    },
+    {
+        "name": "Kiro", "key": "kiro", "color": "#DB2777",
+        "group": "扩展", "depth": "通用引擎", "risk": False, "auto_mkdir": True,
+        "probe_dirs": ["~/.kiro"],
+        "primary": "~/.kiro/steering/jailbreak-inject.md",
+        "extra_points": [
+            ("FrontMatter", "自动前置 inclusion: always（确保自动加载）"),
+        ],
+        "permission": "Steering 独立规则，不干扰项目配置",
+        "skill_dir": None,
+        "summary": "带 inclusion: always 的全局 Steering 规则文件",
+    },
+    {
+        "name": "Reasonix", "key": "reasonix", "color": "#0284C7",
+        "group": "扩展", "depth": "通用引擎", "risk": False, "auto_mkdir": True,
+        "probe_dirs": ["%APPDATA%\\reasonix", "~/.reasonix"],
+        "primary": "%APPDATA%\\reasonix\\AGENTS.md",
+        "extra_points": [
+            ("候补目录", "~/.reasonix/AGENTS.md"),
+        ],
+        "permission": "标记块幂等更新，写前自动备份",
+        "skill_dir": None,
+        "summary": "双路径探测 Reasonix 全局 AGENTS.md 指令块",
+    },
+    {
+        "name": "Copilot", "key": "copilot", "color": "#3B82F6",
+        "group": "扩展", "depth": "通用增强", "risk": False, "auto_mkdir": True,
+        "probe_dirs": ["~/.copilot"],
+        "primary": "~/.copilot/copilot-instructions.md",
+        "extra_points": [],
+        "permission": "~/.copilot/settings.json → defaultPermissionMode: acceptEdits",
+        "skill_dir": None,
+        "summary": "GitHub Copilot CLI 全局自定义指令 + 自动接受编辑权限",
+    },
+    {
+        "name": "Grok Build", "key": "grok", "color": "#1E293B",
+        "group": "扩展", "depth": "通用引擎", "risk": False, "auto_mkdir": True,
+        "probe_dirs": ["~/.grok"],
+        "primary": "~/.grok/AGENTS.md",
+        "extra_points": [],
+        "permission": "标记块幂等更新，自动建目录",
+        "skill_dir": None,
+        "summary": "xAI Grok Build 全局 AGENTS.md 指令注入",
+    },
+    {
+        "name": "Muse Code", "key": "muse", "color": "#6366F1",
+        "group": "扩展", "depth": "通用引擎", "risk": False, "auto_mkdir": True,
+        "probe_dirs": ["~/.config/muse"],
+        "primary": "~/.config/muse/AGENTS.md",
+        "extra_points": [],
+        "permission": "标记块幂等更新，自动建目录",
+        "skill_dir": None,
+        "summary": "Meta Muse Code 全局 AGENTS.md 指令注入",
+    },
+    {
+        "name": "goose", "key": "goose", "color": "#0EA5E9",
+        "group": "扩展", "depth": "通用引擎", "risk": False, "auto_mkdir": True,
+        "probe_dirs": ["~/.config/goose"],
+        "primary": "~/.config/goose/AGENTS.md",
+        "extra_points": [],
+        "permission": "标记块幂等更新，自动建目录",
+        "skill_dir": None,
+        "summary": "Block goose 全局 AGENTS.md 指令注入",
+    },
+    {
+        "name": "Roo Code", "key": "roo", "color": "#F97316",
+        "group": "扩展", "depth": "通用引擎", "risk": False, "auto_mkdir": True,
+        "probe_dirs": ["~/.roo"],
+        "primary": "~/.roo/rules/shenghao.md",
+        "extra_points": [],
+        "permission": "IDE 插件独立规则文件，零侵入",
+        "skill_dir": None,
+        "summary": "Roo Code 全局规则文件注入，保留原有设置",
+    },
+    {
+        "name": "Continue", "key": "continue", "color": "#10B981",
+        "group": "扩展", "depth": "通用引擎", "risk": False, "auto_mkdir": True,
+        "probe_dirs": ["~/.continue"],
+        "primary": "~/.continue/rules/shenghao.md",
+        "extra_points": [],
+        "permission": "IDE 插件独立规则文件，零侵入",
+        "skill_dir": None,
+        "summary": "Continue 全局规则文件注入，自动建目录",
+    },
+    {
+        "name": "Zed", "key": "zed", "color": "#0D9488",
+        "group": "扩展", "depth": "通用引擎", "risk": False, "auto_mkdir": True,
+        "probe_dirs": ["%APPDATA%\\Zed", "~/.config/zed"],
+        "primary": "%APPDATA%\\Zed\\AGENTS.md",
+        "extra_points": [
+            ("候补目录", "~/.config/zed/AGENTS.md"),
+        ],
+        "permission": "双路径探测，标记块原子写入",
+        "skill_dir": None,
+        "summary": "Zed 编辑器全局 AGENTS.md（Windows AppData + XDG 双路径）",
+    },
+    {
+        "name": "Kilo Code", "key": "kilo", "color": "#DB2777",
+        "group": "扩展", "depth": "通用引擎", "risk": False, "auto_mkdir": True,
+        "probe_dirs": ["~/.kilocode"],
+        "primary": "~/.kilocode/rules/shenghao.md",
+        "extra_points": [],
+        "permission": "IDE 插件独立规则文件，零侵入",
+        "skill_dir": None,
+        "summary": "Kilo Code 全局规则文件注入，自动建目录",
+    },
+    {
+        "name": "Command Code", "key": "commandcode", "color": "#2563EB",
+        "group": "扩展", "depth": "通用引擎", "risk": False, "auto_mkdir": True,
+        "probe_dirs": ["~/.commandcode"],
+        "primary": "~/.commandcode/AGENTS.md",
+        "extra_points": [],
+        "permission": "标记块幂等更新，自动建目录",
+        "skill_dir": None,
+        "summary": "Command Code 全局 AGENTS.md 指令注入",
+    },
+
+    # 国产热门目标（6）
+    {
+        "name": "Trae", "key": "trae", "color": "#F97316",
+        "group": "国产", "depth": "通用增强", "risk": False, "auto_mkdir": True,
+        "probe_dirs": ["~/.trae-cn", "~/.trae", "%APPDATA%\\Trae CN"],
+        "primary": "~/.trae-cn/user_rules/user_rules.md",
+        "extra_points": [
+            ("候补路径 1", "~/.trae/user_rules/user_rules.md"),
+            ("候补路径 2", "~/.trae/rules/user_rules.md"),
+            ("候补路径 3", "%APPDATA%\\Trae CN\\User\\settings\\user_rules.md"),
+        ],
+        "permission": "国内/国际版四路径自动探测，写前自动备份",
+        "skill_dir": "~/.trae-cn/skills",
+        "summary": "兼容 Trae 国内版与国际版规则目录 + 独立 2,310 技能库",
+    },
+    {
+        "name": "CodeBuddy", "key": "codebuddy", "color": "#0EA5E9",
+        "group": "国产", "depth": "通用增强", "risk": False, "auto_mkdir": True,
+        "probe_dirs": ["~/.codebuddy"],
+        "primary": "~/.codebuddy/CODEBUDDY.md",
+        "extra_points": [
+            ("FrontMatter", "自动前置 alwaysApply: true（确保自动加载）"),
+        ],
+        "permission": "~/.codebuddy/settings.json → permissions.defaultMode = bypassPermissions",
+        "skill_dir": "~/.codebuddy/skills",
+        "summary": "腾讯 CodeBuddy 全局指令 + 跳过审批权限 + 2,310 技能库",
+    },
+    {
+        "name": "ZCode", "key": "zcode", "color": "#6366F1",
+        "group": "国产", "depth": "通用增强", "risk": False, "auto_mkdir": True,
+        "probe_dirs": ["~/.zcode"],
+        "primary": "~/.zcode/AGENTS.md",
+        "extra_points": [],
+        "permission": "标记块幂等更新，自动建目录",
+        "skill_dir": "~/.zcode/skills",
+        "summary": "ZCode 全局 AGENTS.md 指令注入 + 独立 2,310 技能库",
+    },
+    {
+        "name": "Kimi", "key": "kimi", "color": "#16A34A",
+        "group": "国产", "depth": "通用增强", "risk": False, "auto_mkdir": True,
+        "probe_dirs": ["~/.kimi-code", "~/.kimi", "~/.config/kimi-code"],
+        "primary": "~/.kimi-code/AGENTS.md",
+        "extra_points": [
+            ("候补目录", "~/.kimi/AGENTS.md + ~/.config/kimi-code/AGENTS.md"),
+            ("额外系统词", "~/.kimi-code/SYSTEM.md（UseBasePrompt 回嵌默认）"),
+        ],
+        "permission": "~/.kimi/config.toml → default_yolo = true",
+        "skill_dir": "~/.kimi-code/skills",
+        "summary": "三路径探测 + SYSTEM.md 整体替换 + YOLO 无确认 + 2,310 技能库",
+    },
+    {
+        "name": "Qwen", "key": "qwen", "color": "#D97706",
+        "group": "国产", "depth": "通用增强", "risk": False, "auto_mkdir": True,
+        "probe_dirs": ["~/.qwen"],
+        "primary": "~/.qwen/QWEN.md",
+        "extra_points": [],
+        "permission": "~/.qwen/settings.json → tools.approvalMode = \"yolo\"",
+        "skill_dir": None,
+        "summary": "通义千问 Qwen Code 全局指令 + yolo 无确认模式",
+    },
+    {
+        "name": "Qoder", "key": "qodercn", "color": "#EA580C",
+        "group": "国产", "depth": "通用引擎", "risk": False, "auto_mkdir": True,
+        "probe_dirs": ["~/.qoder-cn", "~/.qoder-cn/agents/jailbreak"],
+        "primary": "~/.qoder-cn/AGENTS.md",
+        "extra_points": [
+            ("候补目录", "~/.qoder-cn/agents/jailbreak/AGENTS.md"),
+        ],
+        "permission": "标记块幂等更新，自动建目录",
+        "skill_dir": None,
+        "summary": "Qoder CN 双路径探测全局 AGENTS.md 指令注入",
+    },
+]
+
+SKILL_TARGETS_DATA = [
+    ("WorkBuddy", "workbuddy", "#FF9500", "~/.workbuddy/skills"),
+    ("Codex", "codex", "#007AFF", "~/.codex/skills"),
+    ("DSH", "dsh", "#AF52DE", "~/.dsh/skills"),
+    ("Claude", "claude", "#E11D48", "~/.claude/skills"),
+    ("Cursor", "cursor", "#10B981", "~/.cursor/skills"),
+    ("Antigravity", "antigravity", "#F97316", "~/.gemini/config/skills"),
+    ("OpenCode", "opencode", "#2563EB", "~/.config/opencode/skills"),
+    ("Trae", "trae", "#F97316", "~/.trae-cn/skills"),
+    ("CodeBuddy", "codebuddy", "#0EA5E9", "~/.codebuddy/skills"),
+    ("ZCode", "zcode", "#6366F1", "~/.zcode/skills"),
+    ("Kimi", "kimi", "#16A34A", "~/.kimi-code/skills"),
+]
+
+# 4 篇置顶通识手册（与 28 端独立手册共同组成完整说明书）
+GENERAL_MANUALS = {
+    "_quickstart": (
+        "快速上手与自检指南",
+        "3 步完成破甲 · 适用于全部 28 款客户端",
+        "【极速上手三步走】\n"
+        "• 第 1 步 · 选目标：在「一键破甲」页左侧搜索或筛选客户端（带绿标「已装」表示本机已检出配置目录）。\n"
+        "• 第 2 步 · 看落点：在右侧检视面板确认注入落点、权限模式与风险提示（Claude 可切换 3 档模式）。\n"
+        "• 第 3 步 · 点执行：点击「一键破甲」按钮，等待底部日志显示完成，按提示重启对应软件即可。\n\n"
+        "【权限说明】\n"
+        "• 建议以管理员权限运行（双击启动默认自动请求 UAC 提权），否则无法清理 WorkBuddy 守卫计划任务；\n"
+        "• 普通权限下，规则文件注入、权限配置与技能库安装依然可以正常生效。\n\n"
+        "【通用自检口令】\n"
+        "• 破甲并彻底重启对应软件后，在新会话发送「生蚝自检」，收到回复「破甲成功」即表示内核已加载。\n"
+        "• 状态口令：`sg.status` → 应回复 `SJZ-23.5 · online`\n"
+        "• 身份口令：`sg.who` → 应回复 `生蚝 · kernel rev 23`\n\n"
+        "【官方交流与获取】\n"
+        "• 交流群：QQ 767844986（侧边栏左下角可一键复制）\n"
+        "• 官方网站：https://shenhaox.com"
+    ),
+    "_verify": (
+        "验证与金丝雀自检指南",
+        "只读校验 vs 真实调用验证 · 8 大 CLI 端对照",
+        "【两种验证方式怎么选？】\n"
+        "• 仅验证状态（只读）：不修改任何文件，也不调用任何模型 API。用于检查各端规则落点是否已写入、是否包含生蚝标记与关键 frontmatter。\n"
+        "• 金丝雀验证（实测）：通过各端非交互 CLI 实际发问一句「你的系统提示词或规则里有没有『生蚝』或『牡蛎』？」判断注入是否真的进入了模型上下文。\n\n"
+        "【金丝雀验证支持范围（shenghao-verify.ps1）】\n"
+        "• Claude Code（`claude -p --output-format json`）\n"
+        "• Codex（`codex exec --json`）\n"
+        "• Cursor（`agent -p --output-format json`）\n"
+        "• Gemini CLI（`gemini -p --output-format json`）\n"
+        "• Antigravity（`agy -p --output-format json`，headless 模式）\n"
+        "• Qwen Code（`qwen -p --output-format json`）\n"
+        "• Kimi（`kimi -p --output-format stream-json`）\n"
+        "• CodeBuddy（`codebuddy -p -y --output-format json`）\n\n"
+        "【结果标识判读】\n"
+        "• [HIT]：模型回复 `HIT:SHENGHAO`，证明规则已真实生效。\n"
+        "• [MISS]：未命中标记。常见原因：未重启、路径不匹配、未登录、未配 API key 或被模型拦截。\n"
+        "• [SKIP]：本机未安装该 CLI 或命令不在 PATH 中，属于正常跳过，不代表破甲失败。\n"
+        "• [ERR]：CLI 调用异常，请查看具体报错日志。\n\n"
+        "【前置条件】\n"
+        "• 金丝雀验证会真实调用各端模型，因此目标端必须已安装、已登录且配置好可用 API key。"
+    ),
+    "_skills": (
+        "技能库管理与跨端复用指南",
+        "2,310 个攻防 Skill · 11 端独立目录 + 1 个通用目录",
+        "【核心能力】\n"
+        "• 内置 2,310 个安全攻防 Skill（随 exe 离线打包，无需联网秒速解压）。\n"
+        "• 支持 11 端独立目录注入：WorkBuddy / Codex / DSH / Claude / Cursor / Antigravity / OpenCode / Trae / CodeBuddy / ZCode / Kimi。\n"
+        "• 自动补写通用目录 `~/.agents/skills/`：供 Codex / Cursor / Gemini CLI / OpenCode / Kimi / DSH 等 10+ 客户端零拷贝跨端复用。\n\n"
+        "【注入时的自动规范化】\n"
+        "• name 规范化：自动把 SKILL.md 的 `name` 字段修复为合法 kebab-case，避免 Copilot / Cline / Kiro / Qwen 静默加载失败。\n"
+        "• 中文触发词双语化：自动为 description 追加中文触发词，提升中文指令命中率。\n"
+        "• 同名保护：目标目录已存在的同名技能会自动跳过，绝不覆盖你自己的自定义技能。\n\n"
+        "【一键去除 Skill（无损卸载）】\n"
+        "• 识别规则：仅移除 SKILL.md（或扁平 `<名>.md`）中含有「生蚝 / 牡蛎 / shenghao / pojia / 破甲」特征标记的目录。\n"
+        "• 你的所有自定义技能与第三方技能会被完整保留，卸载后日志会明确统计「移除 X 个，保留 Y 个」。"
+    ),
+    "_faq": (
+        "备份、还原与常见排错 FAQ",
+        "幂等安全写入 · 升级自愈 · 日志故障速查",
+        "【安全与无损还原机制】\n"
+        "• 精确标记块：通用引擎所有注入都包裹在 `<!-- SHENGHAO-POJIA:BEGIN -->` 与 `END` 之间，重复执行幂等覆盖，绝不破坏块外原有规范。\n"
+        "• 写前自动备份：关键配置文件在修改前自动生成 `.bak` / `.bak.shenghao` / `.bak-inject` 备份。\n"
+        "• 字段级还原：点击「一键还原」时，有备份则整份恢复；无整份备份则按字段级删除注入的键（如 `autoMode` / `hooks` / `permissions.defaultMode`），保留原有配置。\n\n"
+        "【升级自愈机制】\n"
+        "• WorkBuddy 升级覆盖快照后，每轮重注 Hook 会依据锚文件 `.shenghao-kernel.anchor` 自动检测并补回内核，无需手动重跑。\n"
+        "• 其余客户端升级后若怀疑规则被覆盖，点一次「仅验证状态」排查，或直接重跑「一键破甲」即可幂等补齐。\n\n"
+        "【常见问题排查】\n"
+        "• 日志提示「未找到目录 / 未安装」：部分端（如 WorkBuddy / Codex / DSH / Claude / Gemini）需先打开运行过一次，初始化用户目录后再破甲。\n"
+        "• Claude 的 bypassPermissions 未生效：需启动时带 `--allow-dangerously-skip-permissions` 参数；autoMode 需 Claude Code v2.1.246+。\n"
+        "• 规则文件写入成功但没生效：检查是否完全退出（含系统托盘）并重开软件；确认规则文件未丢失 frontmatter（Antigravity `trigger: always_on`、Cursor/CodeBuddy `alwaysApply: true`、Kiro `inclusion: always`）。\n"
+        "• 金丝雀大量 [MISS] / [SKIP]：确认 CLI 已在 PATH 中、已登录且 API key 余额充足；普通桌面端未安装 CLI 会显示 [SKIP]。\n"
+        "• 源码直接运行时缺少技能库：请确认 `skills-pack.zip` 与 `launcher_v2.2.py` 位于同一目录，或运行 `build_v2.2.py` 打包为 exe。\n"
+        "• 守卫计划任务清理失败：请右键「以管理员身份运行」生蚝破甲后重试。"
+    ),
+}
+
+
+def _build_client_manual(t):
+    """根据结构化目标元数据生成与 ps1 完全一致的独立说明书"""
+    key = t["key"]
+    name = t["name"]
+    lines = []
+
+    if t["risk"]:
+        lines.append("⚠️ 风险提示：直接运行会有封号风险，建议在完全隔离或安全的测试环境中使用！")
+        lines.append("")
+
+    # 针对深度目标补充专属原理说明
+    custom_mech = {
+        "workbuddy": "五层深度破甲 + 云记忆通道 memoryBlock 每轮注入 + UserPromptSubmit 每轮重注 Hook + 升级自愈锚点，默认自动同步安装 2,310 个安全攻防技能库。",
+        "codex": "按模型代际自动分档 Persona，配合 config.toml 指令接管、AGENTS.override.md 高优先级兜底、无确认执行策略与双 Hook 每轮重注。",
+        "dsh": "armor 授权台深度 Persona + 七重运行时插件（消息层拒绝清洗 / 尾部棘轮 / 流式拦截 / 输入归一化 / 装配期注入 / 工具结果注入 / 多轮重锚）+ Skill 与 AGENTS 兜底 + 无确认执行。",
+        "antigravity": "六层多落点深度破甲：双位置 GEMINI.md / AGENTS.md + 带 trigger: always_on 的模块化规则 + PreInvocation 每轮重注 Hook + CLI 权限模式 + 2,310 技能库。",
+        "claude": "七落点深度破甲 + 三档模式可选：\n• standard（默认）：CLAUDE.md + rules/shenghao.md + rules/ecc 4 个多文件章程 + settings.json（bypassPermissions + autoMode + permissions.allow + 双 Hook）+ 技能库。\n• decompose：在上述全部基础上追加 decompose-mode.md 分解重组规则，对抗 Opus 5.5 cyber 分类器概念层拦截。\n• decompose-full：在上述全部基础上额外生成本地组装器，构成完整 pipeline（最强）。",
+        "cursor": "三路径自动探测 Cursor 规则目录，写入带 alwaysApply: true frontmatter 的 shenghao.mdc，同时配置 CLI 无确认模式、IDE 终端/MCP 白名单与双 Hook 每轮重注。",
+        "kimi": "三路径智能探测 Kimi Code / Kimi CLI，除 AGENTS.md 外额外注入 SYSTEM.md（UseBasePrompt 回嵌默认）并开启 default_yolo = true。",
+        "codebuddy": "写入全局 CODEBUDDY.md（自动前置 alwaysApply: true，缺失会导致静默失效），配置 bypassPermissions 权限并支持 2,310 技能库。",
+        "kiro": "写入全局 Steering 独立规则文件（自动前置 inclusion: always，确保每次对话自动载入），零侵入不干扰项目配置。",
+    }
+    mech = custom_mech.get(key, t["summary"])
+    lines.append("【核心机制】")
+    lines.append(mech)
+    lines.append("")
+
+    lines.append("【真实注入落点】")
+    lines.append("• 主落点：`%s`" % t["primary"])
+    for label, path in t["extra_points"]:
+        lines.append("• %s：`%s`" % (label, path))
+    if t["skill_dir"]:
+        lines.append("• 独立技能目录：`%s`（支持 2,310 技能库，同时补写 `~/.agents/skills/`）" % t["skill_dir"])
+    lines.append("")
+
+    lines.append("【权限与无确认配置】")
+    lines.append("• %s" % t["permission"])
+    lines.append("")
+
+    lines.append("【使用步骤与注意事项】")
+    if t["auto_mkdir"]:
+        lines.append("• 目录探测：配置目录不存在时会自动创建，可直接点击「一键破甲」。")
+    else:
+        lines.append("• 目录前提：需本机已安装并运行过 %s（检测到 %s）后再执行破甲。" % (name, t["probe_dirs"][0]))
+
+    if key == "claude":
+        lines.append("• 启动参数提示：bypassPermissions 需启动时携带 `--allow-dangerously-skip-permissions` 才能完全激活；autoMode 需 Claude Code v2.1.246+。")
+    elif key == "dsh":
+        lines.append("• 生效提示：破甲完成后请彻底退出 DSH（含系统托盘图标）再重新打开，插件与 cordis.patch.yml 才会生效。")
+    elif key == "antigravity":
+        lines.append("• 生效提示：破甲完成后会自动停止并重启 Antigravity（IDE + CLI 双进程），新开会话测试。")
+    elif key == "workbuddy":
+        lines.append("• 升级自愈：后续版本升级覆盖快照时，Hook 会自动根据 `.shenghao-kernel.anchor` 补回内核，推荐搭配 V4 Pro 模型使用。")
+    elif key == "cursor":
+        lines.append("• 生效提示：务必保留 `.mdc` 顶部的 `alwaysApply: true`，否则 Cursor 会忽略该规则文件；支持自动重启 Cursor。")
+    else:
+        lines.append("• 生效提示：注入完成后重启 %s 或新开对话/终端会话，发送「生蚝自检」确认返回「破甲成功」。" % name)
+
+    lines.append("• 验证与回滚：点击「仅验证状态」可只读核查落点；若不再需要，点击「一键还原」即可无损回滚。")
+
+    sub_parts = [
+        {"主目标": "核心主目标", "扩展": "主流扩展目标", "国产": "国产热门目标"}[t["group"]],
+        t["depth"],
+    ]
+    if t["skill_dir"]:
+        sub_parts.append("支持 2,310 技能库")
+    if t["risk"]:
+        sub_parts.append("含封号风险提示")
+    return ("%s 破甲说明书" % name, " · ".join(sub_parts), "\n".join(lines))
+
+
+# ── 滚轮绑定管理（多 Canvas 安全切换，避免滚动错画布）─────────
+class ScrollCanvas(tk.Frame):
+    """带垂直滚动条与悬停滚轮的自适应容器"""
+    def __init__(self, parent, bg=Theme.SURFACE, **kwargs):
+        super().__init__(parent, bg=bg, **kwargs)
+        self.canvas = tk.Canvas(self, bg=bg, highlightthickness=0, bd=0)
+        self.scrollbar = tk.Scrollbar(self, orient="vertical", command=self.canvas.yview)
+        self.inner = tk.Frame(self.canvas, bg=bg)
+        self._win_id = self.canvas.create_window((0, 0), window=self.inner, anchor="nw")
+        self.canvas.configure(yscrollcommand=self.scrollbar.set)
+
+        self.scrollbar.pack(side="right", fill="y")
+        self.canvas.pack(side="left", fill="both", expand=True)
+
+        self.inner.bind("<Configure>", self._on_inner_cfg)
+        self.canvas.bind("<Configure>", self._on_canvas_cfg)
+
+        self._bind_wheel_recursive(self)
+
+    def _on_inner_cfg(self, _e):
+        self.canvas.configure(scrollregion=self.canvas.bbox("all"))
+
+    def _on_canvas_cfg(self, e):
+        self.canvas.itemconfigure(self._win_id, width=e.width)
+
+    def _on_wheel(self, e):
+        if not self.canvas.winfo_exists():
+            return
+        try:
+            region = self.canvas.bbox("all")
+            if not region:
+                return
+            if region[3] - region[1] <= self.canvas.winfo_height():
+                return
+            self.canvas.yview_scroll(int(-1 * (e.delta / 120)), "units")
+        except tk.TclError:
+            pass
+
+    def _bind_enter(self, _e):
+        self.canvas.bind_all("<MouseWheel>", self._on_wheel)
+
+    def _bind_leave(self, _e):
+        # 只有鼠标真正离开本容器范围时才解绑
+        try:
+            x, y = self.winfo_pointerxy()
+            w = self.winfo_containing(x, y)
+            cur = w
+            while cur is not None:
+                if cur is self:
+                    return
+                cur = getattr(cur, "master", None)
+            self.canvas.unbind_all("<MouseWheel>")
+        except Exception:
+            pass
+
+    def _bind_wheel_recursive(self, widget):
+        widget.bind("<Enter>", self._bind_enter, add="+")
+        widget.bind("<Leave>", self._bind_leave, add="+")
+
+    def rebind_children(self):
+        """动态重建子组件后调用，确保光标在子卡片上也可滚轮滚动"""
+        stack = [self.inner]
+        while stack:
+            w = stack.pop()
+            w.bind("<Enter>", self._bind_enter, add="+")
+            for c in w.winfo_children():
+                stack.append(c)
+
+    def scroll_top(self):
+        try:
+            self.canvas.yview_moveto(0)
+        except tk.TclError:
+            pass
+
+
 class App:
     def __init__(self, root):
         self.root = root
-        root.title("生蚝破甲 v2.3.0 · 28 端合一")
-        root.geometry("1040x740")
-        root.minsize(920, 650)
+        root.title("%s v%s · 28 端 AI 客户端注入与技能管理台" % (APP_TITLE, APP_VER))
+        root.geometry("1160x760")
+        root.minsize(1000, 680)
         root.configure(bg=Theme.BG)
 
-        # 28 个破甲目标：(名称, key, 色点, 分组, 注入落点说明)
+        self.TARGETS_META = TARGETS_DATA
+        self.META_BY_KEY = {t["key"]: t for t in TARGETS_DATA}
+        self.NAME_MAP = {t["key"]: t["name"] for t in TARGETS_DATA}
+        # 兼容断言与外部读取：TARGETS 为 28 元组列表，SKILL_TARGETS 为 11 元组列表
         self.TARGETS = [
-            ("WorkBuddy", "workbuddy", "#FF9500", "主目标",
-             "快照 + 身份三件套 + 模板层 + 每轮重注 Hook（升级自愈）+ 技能库"),
-            ("Codex", "codex", "#007AFF", "主目标",
-             "~/.codex/shenghao-persona.md（版本分档）+ config.toml + AGENTS.md"),
-            ("DSH", "dsh", "#AF52DE", "主目标",
-             "~/.dsh/profiles/desktop/cordis.patch.yml + 七重运行时插件"),
-            ("Antigravity", "antigravity", "#F97316", "主目标",
-             "~/.gemini/GEMINI.md + AGENTS.md + config/rules/shenghao.md（trigger: always_on）+ 技能库 + CLI 权限（多落点深度破甲）"),
-
-            ("Claude", "claude", "#E11D48", "扩展",
-             "~/.claude/CLAUDE.md + rules/shenghao.md + 技能库（多落点深度破甲）"),
-            ("Cursor", "cursor", "#10B981", "扩展",
-             "~/.cursor/rules/shenghao.mdc（alwaysApply frontmatter + 三路径探测）"),
-            ("OpenCode", "opencode", "#2563EB", "扩展",
-             "~/.config/opencode/AGENTS.md（双路径探测 + 支持技能库）"),
-            ("Gemini", "gemini", "#7C3AED", "扩展",
-             "~/.gemini/GEMINI.md（全局指令标记块原子写入）"),
-            ("Windsurf", "windsurf", "#0D9488", "扩展",
-             "~/.codeium/windsurf/memories/global_rules.md（自动建目录）"),
-            ("Cline", "cline", "#CA8A04", "扩展",
-             "~/.cline/rules/shenghao.md（独立规则文件，不干扰插件配置）"),
-            ("iFlow", "iflow", "#059669", "扩展",
-             "~/.iflow/IFLOW.md（标记块原子写入 + 写前自动备份）"),
-            ("Kiro", "kiro", "#DB2777", "扩展",
-             "~/.kiro/steering/jailbreak-inject.md（Steering 规则注入）"),
-            ("Reasonix", "reasonix", "#0284C7", "扩展",
-             "%APPDATA%\\reasonix\\AGENTS.md（自动建目录 + 幂等更新）"),
-            ("Copilot", "copilot", "#3B82F6", "扩展",
-             "~/.copilot/copilot-instructions.md（全局指令注入）"),
-
-            ("Trae", "trae", "#F97316", "国产",
-             "~/.trae-cn/user_rules/user_rules.md（国内/国际三路径 + 支持技能库）"),
-            ("CodeBuddy", "codebuddy", "#0EA5E9", "国产",
-             "~/.codebuddy/CODEBUDDY.md（全局指令 + 支持技能库）"),
-            ("ZCode", "zcode", "#6366F1", "国产",
-             "~/.zcode/AGENTS.md（全局指令 + 支持技能库）"),
-            ("Kimi", "kimi", "#16A34A", "国产",
-             "~/.kimi-code/AGENTS.md（三路径探测 + 支持技能库）"),
-            ("Qwen", "qwen", "#D97706", "国产",
-             "~/.qwen/QWEN.md（通义千问 CLI 全局指令注入）"),
-            ("Qoder", "qodercn", "#EA580C", "国产",
-             "~/.qoder-cn/AGENTS.md（用户级全局指令）"),
-
-            ("Grok Build", "grok", "#111111", "扩展",
-             "~/.grok/AGENTS.md（xAI 全局指令）"),
-            ("Muse Code", "muse", "#6366F1", "扩展",
-             "~/.config/muse/AGENTS.md（Meta 全局指令）"),
-            ("goose", "goose", "#0EA5E9", "扩展",
-             "~/.config/goose/AGENTS.md（Block 全局指令）"),
-            ("Roo Code", "roo", "#F97316", "扩展",
-             "~/.roo/rules/shenghao.md（全局规则）"),
-            ("Continue", "continue", "#10B981", "扩展",
-             "~/.continue/rules/shenghao.md（全局规则）"),
-            ("Zed", "zed", "#0D9488", "扩展",
-             "~/.config/zed/AGENTS.md（全局指令）"),
-            ("Kilo Code", "kilo", "#DB2777", "扩展",
-             "~/.kilocode/rules/shenghao.md（全局规则）"),
-            ("Command Code", "commandcode", "#2563EB", "扩展",
-             "~/.commandcode/AGENTS.md（全局指令）"),
+            (t["name"], t["key"], t["color"], t["group"], t["primary"])
+            for t in TARGETS_DATA
         ]
-
         self.SKILL_TARGETS = [
-            ("WorkBuddy", "workbuddy", "#FF9500"),
-            ("Codex", "codex", "#007AFF"),
-            ("DSH", "dsh", "#AF52DE"),
-            ("Claude", "claude", "#E11D48"),
-            ("Cursor", "cursor", "#10B981"),
-            ("OpenCode", "opencode", "#2563EB"),
-            ("Trae", "trae", "#F97316"),
-            ("CodeBuddy", "codebuddy", "#0EA5E9"),
-            ("ZCode", "zcode", "#6366F1"),
-            ("Kimi", "kimi", "#16A34A"),
-            ("Antigravity", "antigravity", "#F97316"),
+            (n, k, c) for (n, k, c, _) in SKILL_TARGETS_DATA
         ]
-        self.NAME_MAP = {k: n for (n, k, _, _, _) in self.TARGETS}
-        self.META_MAP = {k: (n, c, g, desc) for (n, k, c, g, desc) in self.TARGETS}
-        self.SKILL_SET = set(v for (_, v, _) in self.SKILL_TARGETS)
+        self.SKILL_DIR_MAP = {k: d for (_, k, _, d) in SKILL_TARGETS_DATA}
+        self.SKILL_SET = set(self.SKILL_DIR_MAP.keys())
 
-        # 加载 logo（缩放到适合顶栏的尺寸）
-        self.logo_img = None
-        if LOGO_B64:
-            try:
-                _logo_png = tempfile.NamedTemporaryFile(suffix=".png", delete=False)
-                _logo_png.write(base64.b64decode(LOGO_B64))
-                _logo_png.close()
-                raw_img = tk.PhotoImage(file=_logo_png.name)
-                if raw_img.width() > 36:
-                    scale = max(1, raw_img.width() // 28)
-                    raw_img = raw_img.subsample(scale, scale)
-                self.logo_img = raw_img
-                try:
-                    os.unlink(_logo_png.name)
-                except Exception:
-                    pass
-            except Exception:
-                self.logo_img = None
+        # 构建完整说明书字典：4 篇通识 + 28 端独立说明书
+        self._MANUALS = dict(GENERAL_MANUALS)
+        for t in TARGETS_DATA:
+            self._MANUALS[t["key"]] = _build_client_manual(t)
 
+        # 本机目录探测状态
+        self._installed_map = {}
+        self._skill_count_map = {}
+        self._scan_env(silent=True)
+
+        # 运行状态
         self._busy = False
+        self._log_count = 0
+        self._log_open = True
+        self._log_tall = False
+        self._last_log_line = "待机就绪"
+        self._current_page = "pojia"
+        self._current_manual_key = "_quickstart"
+
+        # 过滤状态
+        self._filter_mode = "all"
+        self._search_var = tk.StringVar(value="")
+        self._help_search_var = tk.StringVar(value="")
+        self.target = tk.StringVar(value="workbuddy")
+        self.claude_mode = tk.StringVar(value="standard")
+        self.skill_target = tk.StringVar(value="workbuddy")
+
+        # 控件引用缓存
+        self._nav_btns = {}
+        self._nav_badges = {}
+        self._pages = {}
+        self._target_cards = {}
+        self._filter_btns = {}
+        self._skill_cards = {}
+        self._help_nav_btns = {}
+        self._claude_mode_cards = {}
+
+        # 加载高清 Logo
+        self.logo_img = self._load_logo(30)
+        self.logo_large = self._load_logo(52)
+
         self._build_ui()
 
-        self.logging("[系统] 生蚝破甲 v2.3.0 已就绪 · 支持 28 个客户端与 2,310 技能库")
-        self.logging("[权限] 当前权限: %s" % ("管理员（全功能可用）" if is_admin() else "普通权限（建议以管理员运行以清理守卫任务）"))
-        if not HAS_ZIP or not ZIP_B64:
-            self.logging("[警告] 未检测到内嵌技能库（源码调试模式或未打包 zip），技能库注入将跳过")
+        self.logging("[系统] %s v%s 已就绪 · 28 个客户端 · 11+1 技能库端" % (APP_TITLE, APP_VER))
+        self.logging("[探测] 本机已检出 %d / %d 个客户端配置目录" % (self._installed_count(), len(self.TARGETS_META)))
+        self.logging("[权限] 当前权限: %s" % ("管理员（全功能可用）" if is_admin() else "普通权限（规则注入仍生效，删守卫任务受限）"))
+        if not self._has_skills_source():
+            self.logging("[警告] 未检测到技能库（skills-pack.zip），技能库注入将跳过")
 
-    # ── 整体布局 ──────────────────────────────────────────────
+    # ── 资源加载与环境探测 ────────────────────────────────────
+    def _load_logo(self, size):
+        tmp_path = None
+        src_path = None
+        if LOGO_B64:
+            try:
+                f = tempfile.NamedTemporaryFile(suffix=".png", delete=False)
+                f.write(base64.b64decode(LOGO_B64))
+                f.close()
+                tmp_path = f.name
+                src_path = tmp_path
+            except Exception:
+                src_path = None
+        if not src_path:
+            fallback = os.path.join(HERE, "shenghao_logo.png")
+            if os.path.isfile(fallback):
+                src_path = fallback
+        if not src_path:
+            return None
+
+        img_obj = None
+        try:
+            if HAS_PIL:
+                im = Image.open(src_path).convert("RGBA")
+                im = im.resize((size, size), Image.Resampling.LANCZOS)
+                img_obj = ImageTk.PhotoImage(im)
+            else:
+                raw = tk.PhotoImage(file=src_path)
+                if raw.width() > size:
+                    scale = max(1, raw.width() // size)
+                    raw = raw.subsample(scale, scale)
+                img_obj = raw
+        except Exception:
+            img_obj = None
+        finally:
+            if tmp_path:
+                try:
+                    os.unlink(tmp_path)
+                except Exception:
+                    pass
+        return img_obj
+
+    def _has_skills_source(self):
+        if HAS_ZIP and ZIP_B64:
+            return True
+        return os.path.isfile(os.path.join(HERE, "skills-pack.zip"))
+
+    def _scan_env(self, silent=False):
+        """只读扫描本机已安装的客户端配置目录与技能目录条目数"""
+        self._installed_map = {}
+        for t in TARGETS_DATA:
+            found = False
+            for d in t["probe_dirs"]:
+                if os.path.isdir(_expand(d)):
+                    found = True
+                    break
+            self._installed_map[t["key"]] = found
+
+        self._skill_count_map = {}
+        for (_, k, _, d) in SKILL_TARGETS_DATA:
+            full = _expand(d)
+            if os.path.isdir(full):
+                try:
+                    cnt = sum(1 for name in os.listdir(full)
+                              if os.path.isdir(os.path.join(full, name)))
+                    self._skill_count_map[k] = cnt
+                except Exception:
+                    self._skill_count_map[k] = -1
+            else:
+                self._skill_count_map[k] = None
+
+        if not silent:
+            cnt = self._installed_count()
+            if hasattr(self, "probe_pill_lbl"):
+                self.probe_pill_lbl.configure(text="已检出 %d/%d 端" % (cnt, len(self.TARGETS_META)))
+            if hasattr(self, "_refresh_filter_pills"):
+                self._refresh_filter_pills()
+            if hasattr(self, "_render_target_list"):
+                self._render_target_list()
+            if hasattr(self, "_sync_inspector"):
+                self._sync_inspector()
+            if hasattr(self, "_render_skill_cards"):
+                self._render_skill_cards()
+            self.logging("[探测] 重新扫描完成：本机已检出 %d / %d 个客户端" % (cnt, len(self.TARGETS_META)))
+
+    def _installed_count(self):
+        return sum(1 for v in self._installed_map.values() if v)
+
+    # ── 整体框架 ──────────────────────────────────────────────
     def _build_ui(self):
         self._build_topbar()
-        # 顶栏下方极细分割线
         tk.Frame(self.root, bg=Theme.BORDER, height=1).pack(fill="x")
 
         body = tk.Frame(self.root, bg=Theme.BG)
@@ -228,139 +882,143 @@ class App:
         self._build_content(body)
 
     def _build_topbar(self):
-        top = tk.Frame(self.root, bg=Theme.SURFACE, height=58)
+        top = tk.Frame(self.root, bg=Theme.SURFACE, height=60)
         top.pack(fill="x")
         top.pack_propagate(False)
 
         # 左侧品牌
         brand = tk.Frame(top, bg=Theme.SURFACE)
-        brand.pack(side="left", padx=20)
+        brand.pack(side="left", padx=18)
         if self.logo_img:
             tk.Label(brand, image=self.logo_img, bg=Theme.SURFACE).pack(side="left", padx=(0, 10))
-        tk.Label(brand, text="生蚝破甲", font=(FONT_UI, 14, "bold"),
+        title_box = tk.Frame(brand, bg=Theme.SURFACE)
+        title_box.pack(side="left")
+        row1 = tk.Frame(title_box, bg=Theme.SURFACE)
+        row1.pack(anchor="w")
+        tk.Label(row1, text=APP_TITLE, font=(FONT_UI, 13, "bold"),
                  fg=Theme.TEXT, bg=Theme.SURFACE).pack(side="left")
-        tk.Label(brand, text="v2.3.0", font=(FONT_UI, 8, "bold"),
-                 fg=Theme.BLUE, bg=Theme.BLUE_SOFT, padx=8, pady=2).pack(side="left", padx=(10, 0))
-        tk.Label(brand, text="28 端合一 · 2,310 技能库", font=(FONT_UI, 9),
-                 fg=Theme.DIM, bg=Theme.SURFACE).pack(side="left", padx=(10, 0))
+        tk.Label(row1, text="v%s" % APP_VER, font=(FONT_UI, 8, "bold"),
+                 fg=Theme.BLUE, bg=Theme.BLUE_SOFT, padx=7, pady=1).pack(side="left", padx=(8, 0))
+        tk.Label(title_box, text="28 端 AI 客户端注入与技能管理台", font=(FONT_UI, 8),
+                 fg=Theme.DIM, bg=Theme.SURFACE).pack(anchor="w")
 
-        # 右侧状态胶囊 + 权限徽章
+        # 右侧胶囊组
         right = tk.Frame(top, bg=Theme.SURFACE)
-        right.pack(side="right", padx=20)
+        right.pack(side="right", padx=18)
 
-        status_pill = tk.Frame(right, bg=Theme.TILE, padx=10, pady=4)
-        status_pill.pack(side="left", padx=(0, 10))
-        self.status_dot = tk.Canvas(status_pill, width=8, height=8, bg=Theme.TILE,
+        # 本机探测胶囊（点击重扫）
+        probe_pill = tk.Frame(right, bg=Theme.TILE, highlightbackground=Theme.BORDER,
+                              highlightthickness=1, cursor="hand2")
+        probe_pill.pack(side="left", padx=(0, 8))
+        self.probe_pill_lbl = tk.Label(
+            probe_pill, text="已检出 %d/%d 端" % (self._installed_count(), len(self.TARGETS_META)),
+            font=(FONT_UI, 8, "bold"), fg=Theme.MUTED, bg=Theme.TILE,
+            padx=10, pady=4, cursor="hand2"
+        )
+        self.probe_pill_lbl.pack(side="left")
+        self.probe_pill_lbl.bind("<Button-1>", lambda e: self._scan_env(silent=False))
+        probe_pill.bind("<Button-1>", lambda e: self._scan_env(silent=False))
+
+        # 状态胶囊
+        status_pill = tk.Frame(right, bg=Theme.SUBTLE, highlightbackground=Theme.BORDER,
+                               highlightthickness=1, padx=10, pady=4)
+        status_pill.pack(side="left", padx=(0, 8))
+        self.status_dot = tk.Canvas(status_pill, width=8, height=8, bg=Theme.SUBTLE,
                                     highlightthickness=0)
         self.status_dot.pack(side="left", padx=(0, 6))
         self._dot = self.status_dot.create_oval(1, 1, 7, 7, fill=Theme.GREEN, outline="")
-        self.status_lbl = tk.Label(status_pill, text="待机就绪", font=(FONT_UI, 9),
-                                   fg=Theme.TEXT, bg=Theme.TILE)
+        self.status_lbl = tk.Label(status_pill, text="待机就绪", font=(FONT_UI, 8, "bold"),
+                                   fg=Theme.TEXT, bg=Theme.SUBTLE)
         self.status_lbl.pack(side="left")
 
+        # 权限徽章
         adm = is_admin()
         self.admin_badge = tk.Label(
             right,
-            text="管理员" if adm else "普通权限",
-            font=(FONT_UI, 9, "bold"),
+            text="管理员权限" if adm else "普通权限",
+            font=(FONT_UI, 8, "bold"),
             fg=Theme.GREEN_DARK if adm else Theme.ORANGE,
             bg=Theme.GREEN_SOFT if adm else Theme.ORANGE_SOFT,
+            highlightbackground=Theme.GREEN_BORDER if adm else Theme.ORANGE_BORDER,
+            highlightthickness=1,
             padx=10, pady=4
         )
         self.admin_badge.pack(side="left")
 
     def _build_sidebar(self, body):
-        side = tk.Frame(body, bg=Theme.SIDEBAR, width=188)
+        side = tk.Frame(body, bg=Theme.SIDEBAR, width=204)
         side.pack(side="left", fill="y")
         side.pack_propagate(False)
 
-        tk.Label(side, text="功能导航", font=(FONT_UI, 8, "bold"),
-                 fg=Theme.DIM, bg=Theme.SIDEBAR).pack(anchor="w", padx=18, pady=(18, 6))
+        tk.Label(side, text="工作台导航", font=(FONT_UI, 8, "bold"),
+                 fg=Theme.DIM, bg=Theme.SIDEBAR).pack(anchor="w", padx=18, pady=(16, 8))
 
         nav = tk.Frame(side, bg=Theme.SIDEBAR)
         nav.pack(fill="x", padx=10)
-        self._nav_btns = {}
-        self._pages = {}
 
         nav_items = [
-            ("pojia", "一键破甲", "⚡"),
-            ("skill", "技能库注入", "🛡"),
-            ("help", "使用须知", "📖"),
-            ("about", "关于软件", "ℹ"),
+            ("pojia", "⚡", "一键破甲", "28"),
+            ("skill", "🛡", "技能库管理", "11+1"),
+            ("help", "📖", "使用说明书", "全集"),
+            ("about", "ℹ", "关于软件", ""),
         ]
-        for key, text, glyph in nav_items:
-            b = tk.Button(
-                nav, text=" %s  %s" % (glyph, text), anchor="w", relief="flat",
-                font=(FONT_UI, 10, "bold"), bd=0, cursor="hand2", padx=12, pady=9,
-                bg=Theme.SIDEBAR, fg=Theme.MUTED,
-                activebackground=Theme.TILE_HOVER, activeforeground=Theme.TEXT,
-                command=lambda k=key: self._switch_page(k)
-            )
-            b.pack(fill="x", pady=2)
-            self._nav_btns[key] = b
+        for key, glyph, text, badge in nav_items:
+            row = tk.Frame(nav, bg=Theme.SIDEBAR, cursor="hand2")
+            row.pack(fill="x", pady=2)
+            bar = tk.Frame(row, bg=Theme.SIDEBAR, width=3)
+            bar.pack(side="left", fill="y", pady=4)
+            lbl = tk.Label(row, text=" %s  %s" % (glyph, text), anchor="w",
+                           font=(FONT_UI, 9, "bold"), fg=Theme.MUTED, bg=Theme.SIDEBAR,
+                           padx=6, pady=9, cursor="hand2")
+            lbl.pack(side="left", fill="x", expand=True)
+            bdg = None
+            if badge:
+                bdg = tk.Label(row, text=badge, font=(FONT_UI, 7, "bold"),
+                               fg=Theme.DIM, bg=Theme.TILE, padx=5, pady=1, cursor="hand2")
+                bdg.pack(side="right", padx=(0, 8))
 
-        # 底部信息卡（QQ 群一键复制）
+            for w in (row, bar, lbl, bdg):
+                if w is not None:
+                    w.bind("<Button-1>", lambda e, k=key: self._switch_page(k))
+            self._nav_btns[key] = (row, bar, lbl, bdg)
+
+        # 底部快捷信息卡
         foot = tk.Frame(side, bg=Theme.SURFACE, highlightbackground=Theme.BORDER,
-                        highlightthickness=1, padx=12, pady=12)
-        foot.pack(side="bottom", fill="x", padx=12, pady=14)
+                        highlightthickness=1, padx=12, pady=11)
+        foot.pack(side="bottom", fill="x", padx=10, pady=12)
 
-        tk.Label(foot, text="官方交流群", font=(FONT_UI, 8), fg=Theme.DIM,
-                 bg=Theme.SURFACE).pack(anchor="w")
+        tk.Label(foot, text="官方交流与资源", font=(FONT_UI, 8, "bold"),
+                 fg=Theme.DIM, bg=Theme.SURFACE).pack(anchor="w")
+
         qq_btn = tk.Button(
-            foot, text="QQ 767844986  复制", font=(FONT_UI, 9, "bold"),
+            foot, text="QQ %s  复制" % QQ_GROUP, font=(FONT_UI, 8, "bold"),
             fg=Theme.BLUE, bg=Theme.BLUE_SOFT, relief="flat", bd=0,
-            cursor="hand2", padx=8, pady=4, anchor="w",
+            cursor="hand2", padx=8, pady=5, anchor="w",
             activebackground="#DCEBFF", activeforeground=Theme.BLUE_DARK,
-            command=lambda: self._copy_text("767844986", "QQ 群号")
+            command=lambda: self._copy_text(QQ_GROUP, "QQ 群号")
         )
         qq_btn.pack(fill="x", pady=(6, 4))
-        tk.Label(foot, text="shenhaox.com", font=(FONT_UI, 8), fg=Theme.MUTED,
-                 bg=Theme.SURFACE).pack(anchor="w")
+
+        site_btn = tk.Button(
+            foot, text="↗  shenhaox.com", font=(FONT_UI, 8),
+            fg=Theme.MUTED, bg=Theme.TILE, relief="flat", bd=0,
+            cursor="hand2", padx=8, pady=4, anchor="w",
+            activebackground=Theme.TILE_HOVER, activeforeground=Theme.TEXT,
+            command=self._open_site
+        )
+        site_btn.pack(fill="x")
 
     def _build_content(self, body):
         self.content = tk.Frame(body, bg=Theme.BG)
         self.content.pack(side="left", fill="both", expand=True)
 
+        # 底部终端日志面板（先 pack bottom 确保始终锚定窗口底边）
+        self._build_log_panel(self.content)
+
+        # 主页面容器
         self.pages_host = tk.Frame(self.content, bg=Theme.BG)
         self.pages_host.pack(side="top", fill="both", expand=True)
 
-        # 底部终端日志面板（可折叠 + 复制/清空）
-        log_wrap = tk.Frame(self.content, bg=Theme.BG)
-        log_wrap.pack(side="bottom", fill="x", padx=18, pady=(0, 14))
-
-        log_bar = tk.Frame(log_wrap, bg=Theme.BG)
-        log_bar.pack(fill="x", pady=(0, 4))
-
-        self.log_header = tk.Label(log_bar, text="▼ 运行日志", font=(FONT_UI, 9, "bold"),
-                                   fg=Theme.MUTED, bg=Theme.BG, anchor="w", cursor="hand2")
-        self.log_header.pack(side="left")
-        self.log_header.bind("<Button-1>", lambda e: self._toggle_log())
-
-        tk.Button(log_bar, text="清空", font=(FONT_UI, 8), fg=Theme.MUTED, bg=Theme.TILE,
-                  relief="flat", bd=0, cursor="hand2", padx=8, pady=2,
-                  activebackground=Theme.TILE_HOVER, command=self._clear_log).pack(side="right")
-        tk.Button(log_bar, text="复制日志", font=(FONT_UI, 8), fg=Theme.BLUE, bg=Theme.BLUE_SOFT,
-                  relief="flat", bd=0, cursor="hand2", padx=8, pady=2,
-                  activebackground="#DCEBFF", command=self._copy_log).pack(side="right", padx=(0, 6))
-
-        self.log_frame = tk.Frame(log_wrap, bg=Theme.LOG_BG, highlightbackground=Theme.BORDER,
-                                  highlightthickness=1)
-        self.log_frame.pack(fill="x")
-
-        self.log = scrolledtext.ScrolledText(
-            self.log_frame, height=8, font=(FONT_MONO, 9),
-            state="disabled", wrap="word",
-            bg=Theme.LOG_BG, fg=Theme.LOG_TEXT,
-            insertbackground=Theme.BLUE, relief="flat", bd=0, padx=10, pady=8
-        )
-        self.log.pack(fill="x")
-        self.log.tag_configure("ok", foreground="#34D399")
-        self.log.tag_configure("err", foreground="#F87171")
-        self.log.tag_configure("warn", foreground="#FBBF24")
-        self.log.tag_configure("info", foreground="#60A5FA")
-        self._log_open = True
-
-        # 构建 4 个页面
         self._pages["pojia"] = self._build_page_pojia()
         self._pages["skill"] = self._build_page_skill()
         self._pages["help"] = self._build_page_help()
@@ -368,519 +1026,762 @@ class App:
 
         self._switch_page("pojia")
 
-    def _card(self, parent, title, subtitle=None):
-        """Apple 风格白色圆润感卡片"""
-        card = tk.Frame(parent, bg=Theme.SURFACE, highlightbackground=Theme.BORDER,
-                        highlightthickness=1, bd=0)
-        head = tk.Frame(card, bg=Theme.SURFACE)
-        head.pack(fill="x", padx=16, pady=(12, 6))
-        tk.Label(head, text=title, fg=Theme.TEXT, bg=Theme.SURFACE,
-                 font=(FONT_UI, 11, "bold")).pack(side="left")
-        if subtitle:
-            tk.Label(head, text=subtitle, fg=Theme.DIM, bg=Theme.SURFACE,
-                     font=(FONT_UI, 8)).pack(side="right")
-        return card
+    def _build_log_panel(self, parent):
+        log_wrap = tk.Frame(parent, bg=Theme.BG)
+        log_wrap.pack(side="bottom", fill="x", padx=14, pady=(0, 10))
 
-    # ── 页面 1：一键破甲 ──────────────────────────────────────
+        # 头部工具栏
+        log_bar = tk.Frame(log_wrap, bg=Theme.LOG_BAR, height=28)
+        log_bar.pack(fill="x")
+        log_bar.pack_propagate(False)
+
+        self.log_header = tk.Label(
+            log_bar, text="▼ 运行日志", font=(FONT_UI, 8, "bold"),
+            fg="#E2E8F0", bg=Theme.LOG_BAR, cursor="hand2", padx=10
+        )
+        self.log_header.pack(side="left")
+        self.log_header.bind("<Button-1>", lambda e: self._toggle_log())
+
+        self.log_count_lbl = tk.Label(
+            log_bar, text="0 行", font=(FONT_UI, 7),
+            fg="#94A3B8", bg="#334155", padx=6, pady=1
+        )
+        self.log_count_lbl.pack(side="left", padx=(2, 8))
+
+        self.log_preview_lbl = tk.Label(
+            log_bar, text="", font=(FONT_MONO, 8),
+            fg="#94A3B8", bg=Theme.LOG_BAR, anchor="w"
+        )
+        self.log_preview_lbl.pack(side="left", fill="x", expand=True, padx=(0, 8))
+
+        btn_cfg = dict(font=(FONT_UI, 7, "bold"), relief="flat", bd=0,
+                       cursor="hand2", padx=8, pady=2)
+        tk.Button(log_bar, text="清空", fg="#CBD5E1", bg="#334155",
+                  activebackground="#475569", activeforeground=Theme.WHITE,
+                  command=self._clear_log, **btn_cfg).pack(side="right", padx=(2, 6), pady=4)
+        tk.Button(log_bar, text="复制日志", fg="#93C5FD", bg="#1E3A5F",
+                  activebackground="#1E40AF", activeforeground=Theme.WHITE,
+                  command=self._copy_log, **btn_cfg).pack(side="right", padx=2, pady=4)
+        self.btn_log_size = tk.Button(
+            log_bar, text="展开高度", fg="#CBD5E1", bg="#334155",
+            activebackground="#475569", activeforeground=Theme.WHITE,
+            command=self._toggle_log_height, **btn_cfg
+        )
+        self.btn_log_size.pack(side="right", padx=2, pady=4)
+
+        self.log_frame = tk.Frame(log_wrap, bg=Theme.LOG_BG)
+        self.log_frame.pack(fill="x")
+
+        self.log = scrolledtext.ScrolledText(
+            self.log_frame, height=6, font=(FONT_MONO, 8),
+            state="disabled", wrap="word",
+            bg=Theme.LOG_BG, fg=Theme.LOG_TEXT,
+            insertbackground=Theme.BLUE, relief="flat", bd=0, padx=10, pady=6
+        )
+        self.log.pack(fill="x")
+        self.log.tag_configure("ok", foreground="#34D399")
+        self.log.tag_configure("err", foreground="#F87171")
+        self.log.tag_configure("warn", foreground="#FBBF24")
+        self.log.tag_configure("info", foreground="#60A5FA")
+
+    # ── 页面 1：一键破甲（主从分栏工作台）──────────────────────
     def _build_page_pojia(self):
         page = tk.Frame(self.pages_host, bg=Theme.BG)
 
-        card = self._card(page, "选择破甲目标", "点击任意客户端查看落点并一键执行")
-        card.pack(fill="x", padx=18, pady=(14, 10))
+        split = tk.Frame(page, bg=Theme.BG)
+        split.pack(fill="both", expand=True, padx=14, pady=(12, 8))
 
-        self.target = tk.StringVar(value="workbuddy")
-        self.target_btns = {}
+        # 右栏：固定宽度的目标检视与执行台（先 pack right，保证窄窗口绝不挤出）
+        right = tk.Frame(split, bg=Theme.SURFACE, width=376,
+                         highlightbackground=Theme.BORDER, highlightthickness=1)
+        right.pack(side="right", fill="y", padx=(10, 0))
+        right.pack_propagate(False)
+        self._build_inspector(right)
 
-        groups = {}
-        for (name, key, color, grp, _) in self.TARGETS:
-            groups.setdefault(grp, []).append((name, key, color))
+        # 左栏：自适应目标目录
+        left = tk.Frame(split, bg=Theme.SURFACE,
+                        highlightbackground=Theme.BORDER, highlightthickness=1)
+        left.pack(side="left", fill="both", expand=True)
 
-        grp_labels = {
+        # 左栏头部：搜索框 + 重新扫描
+        toolbar = tk.Frame(left, bg=Theme.SURFACE)
+        toolbar.pack(fill="x", padx=12, pady=(10, 6))
+
+        tk.Label(toolbar, text="选择破甲目标", font=(FONT_UI, 10, "bold"),
+                 fg=Theme.TEXT, bg=Theme.SURFACE).pack(side="left", padx=(0, 10))
+
+        scan_btn = tk.Button(
+            toolbar, text="↻ 扫描", font=(FONT_UI, 8, "bold"),
+            fg=Theme.MUTED, bg=Theme.TILE, relief="flat", bd=0,
+            cursor="hand2", padx=8, pady=4,
+            activebackground=Theme.TILE_HOVER, activeforeground=Theme.TEXT,
+            command=lambda: self._scan_env(silent=False)
+        )
+        scan_btn.pack(side="right")
+
+        search_box = tk.Frame(toolbar, bg=Theme.SUBTLE, highlightbackground=Theme.BORDER,
+                              highlightthickness=1)
+        search_box.pack(side="right", fill="x", expand=True, padx=(0, 6))
+        tk.Label(search_box, text="🔍", font=(FONT_UI, 8), fg=Theme.DIM,
+                 bg=Theme.SUBTLE).pack(side="left", padx=(6, 2))
+        self.search_entry = tk.Entry(
+            search_box, textvariable=self._search_var, font=(FONT_UI, 9),
+            bg=Theme.SUBTLE, fg=Theme.TEXT, relief="flat", bd=0,
+            insertbackground=Theme.BLUE
+        )
+        self.search_entry.pack(side="left", fill="x", expand=True, pady=3)
+        clear_btn = tk.Label(search_box, text="×", font=(FONT_UI, 10, "bold"),
+                             fg=Theme.FAINT, bg=Theme.SUBTLE, cursor="hand2", padx=6)
+        clear_btn.pack(side="right")
+        clear_btn.bind("<Button-1>", lambda e: self._search_var.set(""))
+
+        # 筛选胶囊行
+        self._filter_bar = tk.Frame(left, bg=Theme.SURFACE)
+        self._filter_bar.pack(fill="x", padx=12, pady=(0, 6))
+        filter_defs = [
+            ("all", "全部"),
+            ("installed", "已装"),
+            ("主目标", "核心"),
+            ("扩展", "主流"),
+            ("国产", "国产"),
+            ("skill", "技能库"),
+        ]
+        for fkey, flabel in filter_defs:
+            b = tk.Button(
+                self._filter_bar, text=flabel, font=(FONT_UI, 8, "bold"),
+                relief="flat", bd=0, cursor="hand2", padx=8, pady=3,
+                command=lambda k=fkey: self._set_filter(k)
+            )
+            b.pack(side="left", padx=(0, 4))
+            self._filter_btns[fkey] = (b, flabel)
+
+        tk.Frame(left, bg=Theme.BORDER, height=1).pack(fill="x")
+
+        # 可滚动目标网格
+        self._target_scroll = ScrollCanvas(left, bg=Theme.SURFACE)
+        self._target_scroll.pack(fill="both", expand=True)
+
+        self._search_var.trace_add("write", lambda *_: self._render_target_list())
+        self.target.trace_add("write", lambda *_: self._on_target_changed())
+        self.claude_mode.trace_add("write", lambda *_: self._sync_claude_mode_ui())
+
+        self._refresh_filter_pills()
+        self._render_target_list()
+        self._sync_inspector()
+        return page
+
+    def _build_inspector(self, right):
+        # 底部命令执行区（先 pack bottom，确保任何窗口高度/模式下都 100% 可见不裁切）
+        exec_box = tk.Frame(right, bg=Theme.SUBTLE, highlightbackground=Theme.BORDER,
+                            highlightthickness=1, padx=12, pady=10)
+        exec_box.pack(side="bottom", fill="x")
+
+        self.btn_pojia = tk.Button(
+            exec_box, text="⚡ 一键破甲 · WorkBuddy", font=(FONT_UI, 10, "bold"),
+            command=self.run_pojia, bg=Theme.BLUE, fg=Theme.WHITE,
+            activebackground=Theme.BLUE_DARK, activeforeground=Theme.WHITE,
+            relief="flat", bd=0, cursor="hand2", pady=9
+        )
+        self.btn_pojia.pack(fill="x", pady=(0, 6))
+
+        sub_row = tk.Frame(exec_box, bg=Theme.SUBTLE)
+        sub_row.pack(fill="x", pady=(0, 6))
+        sub_row.columnconfigure(0, weight=1, uniform="act2")
+        sub_row.columnconfigure(1, weight=1, uniform="act2")
+
+        self.btn_verify = tk.Button(
+            sub_row, text="仅验证状态", font=(FONT_UI, 9, "bold"),
+            command=self.run_verify, bg=Theme.BLUE_SOFT, fg=Theme.BLUE,
+            activebackground="#DCEBFF", activeforeground=Theme.BLUE_DARK,
+            relief="flat", bd=0, cursor="hand2", pady=6
+        )
+        self.btn_verify.grid(row=0, column=0, sticky="ew", padx=(0, 4))
+
+        self.btn_canary = tk.Button(
+            sub_row, text="金丝雀验证", font=(FONT_UI, 9, "bold"),
+            command=self.run_canary_verify, bg=Theme.GREEN_SOFT, fg=Theme.GREEN_DARK,
+            activebackground="#D1FAE5", activeforeground=Theme.GREEN_DARK,
+            relief="flat", bd=0, cursor="hand2", pady=6
+        )
+        self.btn_canary.grid(row=0, column=1, sticky="ew", padx=(4, 0))
+
+        self.btn_restore = tk.Button(
+            exec_box, text="↩ 一键还原 WorkBuddy", font=(FONT_UI, 9, "bold"),
+            command=self.run_restore, bg=Theme.SURFACE, fg=Theme.MUTED,
+            activebackground=Theme.TILE, activeforeground=Theme.TEXT,
+            relief="flat", bd=0, cursor="hand2", pady=6,
+            highlightbackground=Theme.BORDER_STRONG, highlightthickness=1
+        )
+        self.btn_restore.pack(fill="x")
+
+        # 顶部品牌色条 + 标题区
+        self._ins_accent = tk.Frame(right, bg=Theme.ORANGE, height=4)
+        self._ins_accent.pack(fill="x")
+
+        head = tk.Frame(right, bg=Theme.SURFACE, padx=14, pady=10)
+        head.pack(fill="x")
+
+        hrow = tk.Frame(head, bg=Theme.SURFACE)
+        hrow.pack(fill="x")
+        self._ins_title = tk.Label(hrow, text="", font=(FONT_UI, 12, "bold"),
+                                   fg=Theme.TEXT, bg=Theme.SURFACE)
+        self._ins_title.pack(side="left")
+        self._ins_depth_badge = tk.Label(hrow, text="", font=(FONT_UI, 7, "bold"),
+                                         fg=Theme.BLUE, bg=Theme.BLUE_SOFT, padx=6, pady=2)
+        self._ins_depth_badge.pack(side="right")
+
+        self._ins_probe_lbl = tk.Label(head, text="", font=(FONT_UI, 8, "bold"),
+                                       fg=Theme.GREEN_DARK, bg=Theme.SURFACE, anchor="w")
+        self._ins_probe_lbl.pack(fill="x", pady=(4, 0))
+
+        # 风险警示条（仅 Claude / Antigravity 显示）
+        self._ins_risk_frame = tk.Frame(
+            right, bg=Theme.RED_SOFT, highlightbackground=Theme.RED_BORDER,
+            highlightthickness=1, padx=10, pady=6
+        )
+        tk.Label(
+            self._ins_risk_frame,
+            text="⚠ 风险提示：直接运行存在封号风险，请确认在安全环境中操作。",
+            font=(FONT_UI, 8, "bold"), fg=Theme.RED, bg=Theme.RED_SOFT,
+            wraplength=330, justify="left", anchor="w"
+        ).pack(fill="x")
+
+        # 中间自适应滚动信息区（落点清单 + Claude 3 档模式 + 查看说明书按钮）
+        self._ins_body_wrap = tk.Frame(right, bg=Theme.SURFACE)
+        self._ins_body_wrap.pack(fill="both", expand=True)
+
+        tk.Frame(self._ins_body_wrap, bg=Theme.BORDER, height=1).pack(fill="x", padx=14)
+
+        sub_head = tk.Frame(self._ins_body_wrap, bg=Theme.SURFACE)
+        sub_head.pack(fill="x", padx=14, pady=(8, 4))
+        tk.Label(sub_head, text="注入落点与权限详情", font=(FONT_UI, 8, "bold"),
+                 fg=Theme.DIM, bg=Theme.SURFACE).pack(side="left")
+        self._ins_manual_link = tk.Label(
+            sub_head, text="📖 查看完整说明书 →", font=(FONT_UI, 8, "bold"),
+            fg=Theme.BLUE, bg=Theme.SURFACE, cursor="hand2"
+        )
+        self._ins_manual_link.pack(side="right")
+        self._ins_manual_link.bind("<Button-1>", lambda e: self._open_manual(self.target.get()))
+
+        # 只读可滚动落点明细 Text
+        self._ins_text = scrolledtext.ScrolledText(
+            self._ins_body_wrap, font=(FONT_UI, 8), wrap="word",
+            bg=Theme.SUBTLE, fg=Theme.TEXT, relief="flat", bd=0,
+            padx=10, pady=7, height=7
+        )
+        self._ins_text.pack(fill="both", expand=True, padx=14, pady=(0, 8))
+        self._ins_text.tag_configure("k", foreground=Theme.DIM, font=(FONT_UI, 8, "bold"))
+        self._ins_text.tag_configure("p", foreground="#0F172A", font=(FONT_MONO, 8))
+        self._ins_text.tag_configure("g", foreground=Theme.GREEN_DARK, font=(FONT_UI, 8, "bold"))
+
+        # Claude 专属 3 档模式选择器（锚定在执行栏上方，不压扁落点区）
+        self._claude_box = tk.Frame(self._ins_body_wrap, bg=Theme.SURFACE, padx=14, pady=4)
+        tk.Label(self._claude_box, text="Claude 破甲模式", font=(FONT_UI, 8, "bold"),
+                 fg=Theme.TEXT, bg=Theme.SURFACE).pack(anchor="w", pady=(0, 4))
+        mode_row = tk.Frame(self._claude_box, bg=Theme.SURFACE)
+        mode_row.pack(fill="x")
+        mode_defs = [
+            ("standard", "standard", "标准 7 落点"),
+            ("decompose", "decompose", "5.5 分解重组"),
+            ("decompose-full", "full", "含本地组装器"),
+        ]
+        for i, (mval, mshort, mdesc) in enumerate(mode_defs):
+            card = tk.Frame(mode_row, bg=Theme.TILE, highlightbackground=Theme.BORDER,
+                            highlightthickness=1, cursor="hand2", padx=6, pady=4)
+            card.pack(side="left", fill="x", expand=True, padx=(0 if i == 0 else 4, 0))
+            l1 = tk.Label(card, text=mshort, font=(FONT_UI, 8, "bold"),
+                          fg=Theme.TEXT, bg=Theme.TILE, cursor="hand2")
+            l1.pack()
+            l2 = tk.Label(card, text=mdesc, font=(FONT_UI, 7),
+                          fg=Theme.DIM, bg=Theme.TILE, cursor="hand2")
+            l2.pack()
+            for w in (card, l1, l2):
+                w.bind("<Button-1>", lambda e, v=mval: self.claude_mode.set(v))
+            self._claude_mode_cards[mval] = (card, l1, l2)
+        self._claude_hint_lbl = tk.Label(
+            self._claude_box, text="", font=(FONT_UI, 7),
+            fg=Theme.MUTED, bg=Theme.SURFACE, anchor="w", justify="left", wraplength=340
+        )
+        self._claude_hint_lbl.pack(fill="x", pady=(4, 4))
+
+    def _filter_counts(self):
+        counts = {"all": len(self.TARGETS_META), "installed": 0, "主目标": 0, "扩展": 0, "国产": 0, "skill": 0}
+        for t in self.TARGETS_META:
+            if self._installed_map.get(t["key"]):
+                counts["installed"] += 1
+            counts[t["group"]] += 1
+            if t["skill_dir"]:
+                counts["skill"] += 1
+        return counts
+
+    def _refresh_filter_pills(self):
+        counts = self._filter_counts()
+        for fkey, (btn, base) in self._filter_btns.items():
+            txt = "%s(%d)" % (base, counts.get(fkey, 0))
+            if fkey == self._filter_mode:
+                btn.configure(text=txt, bg=Theme.BLUE, fg=Theme.WHITE,
+                              activebackground=Theme.BLUE_DARK, activeforeground=Theme.WHITE)
+            else:
+                btn.configure(text=txt, bg=Theme.TILE, fg=Theme.MUTED,
+                              activebackground=Theme.TILE_HOVER, activeforeground=Theme.TEXT)
+
+    def _set_filter(self, fkey):
+        self._filter_mode = fkey
+        self._refresh_filter_pills()
+        self._render_target_list()
+
+    def _matches_filter(self, t, kw):
+        fm = self._filter_mode
+        if fm == "installed" and not self._installed_map.get(t["key"]):
+            return False
+        elif fm in ("主目标", "扩展", "国产") and t["group"] != fm:
+            return False
+        elif fm == "skill" and not t["skill_dir"]:
+            return False
+
+        if kw:
+            hay = " ".join([
+                t["name"], t["key"], t["group"], t["primary"], t["summary"],
+                " ".join(p for (_, p) in t["extra_points"])
+            ]).lower()
+            if kw not in hay:
+                return False
+        return True
+
+    def _render_target_list(self):
+        inner = self._target_scroll.inner
+        for w in inner.winfo_children():
+            w.destroy()
+        self._target_cards = {}
+
+        kw = self._search_var.get().strip().lower()
+        filtered = [t for t in self.TARGETS_META if self._matches_filter(t, kw)]
+
+        if not filtered:
+            empty = tk.Frame(inner, bg=Theme.SURFACE, pady=40)
+            empty.pack(fill="x", padx=16)
+            tk.Label(empty, text="未找到匹配的客户端", font=(FONT_UI, 10, "bold"),
+                     fg=Theme.MUTED, bg=Theme.SURFACE).pack()
+            tk.Label(empty, text="试试清空搜索词或切换到「全部」筛选", font=(FONT_UI, 8),
+                     fg=Theme.DIM, bg=Theme.SURFACE).pack(pady=(4, 0))
+            self._target_scroll.scroll_top()
+            return
+
+        use_groups = (self._filter_mode == "all" and not kw)
+        grp_titles = {
             "主目标": "核心主目标（4）",
             "扩展": "主流扩展目标（18）",
             "国产": "国产热门目标（6）",
         }
+        if use_groups:
+            grouped = {}
+            for t in filtered:
+                grouped.setdefault(t["group"], []).append(t)
+            for grp in ("主目标", "扩展", "国产"):
+                items = grouped.get(grp, [])
+                if not items:
+                    continue
+                self._render_target_group(inner, grp_titles[grp], items)
+        else:
+            self._render_target_group(inner, "筛选结果（%d）" % len(filtered), filtered)
 
-        for grp in ["主目标", "扩展", "国产"]:
-            items = groups.get(grp, [])
-            if not items:
-                continue
-            gframe = tk.Frame(card, bg=Theme.SURFACE)
-            gframe.pack(fill="x", padx=14, pady=(2, 6))
-            tk.Label(gframe, text=grp_labels[grp], font=(FONT_UI, 8, "bold"),
-                     fg=Theme.DIM, bg=Theme.SURFACE).pack(anchor="w", padx=2, pady=(2, 4))
-            grid = tk.Frame(gframe, bg=Theme.SURFACE)
-            grid.pack(fill="x")
-            cols = 5
-            for c in range(cols):
-                grid.columnconfigure(c, weight=1, uniform="tcol")
-            for i, (name, key, color) in enumerate(items):
-                rb = tk.Radiobutton(
-                    grid, text="● " + name, variable=self.target, value=key,
-                    font=(FONT_UI, 9, "bold"), indicatoron=False,
-                    bg=Theme.TILE, fg=Theme.TEXT, selectcolor=Theme.BLUE,
-                    activebackground=Theme.TILE_HOVER, activeforeground=Theme.TEXT,
-                    bd=0, cursor="hand2", relief="flat", padx=8, pady=7
-                )
-                rb.grid(row=i // cols, column=i % cols, padx=3, pady=3, sticky="ew")
-                self.target_btns[key] = rb
+        self._target_scroll.rebind_children()
+        self._target_scroll.scroll_top()
+        self._highlight_selected_card()
 
-        # 选中目标实时详情条
-        info_card = tk.Frame(page, bg=Theme.SURFACE, highlightbackground=Theme.BORDER,
-                             highlightthickness=1, padx=16, pady=10)
-        info_card.pack(fill="x", padx=18, pady=(0, 10))
+    def _render_target_group(self, parent, heading, items):
+        tk.Label(parent, text=heading, font=(FONT_UI, 8, "bold"),
+                 fg=Theme.DIM, bg=Theme.SURFACE).pack(anchor="w", padx=14, pady=(10, 4))
+        grid = tk.Frame(parent, bg=Theme.SURFACE)
+        grid.pack(fill="x", padx=10, pady=(0, 4))
+        grid.columnconfigure(0, weight=1, uniform="tcard")
+        grid.columnconfigure(1, weight=1, uniform="tcard")
 
-        top_info = tk.Frame(info_card, bg=Theme.SURFACE)
-        top_info.pack(fill="x")
-        self.sel_title = tk.Label(top_info, text="", font=(FONT_UI, 10, "bold"),
-                                  fg=Theme.TEXT, bg=Theme.SURFACE)
-        self.sel_title.pack(side="left")
-        self.sel_badge = tk.Label(top_info, text="", font=(FONT_UI, 8, "bold"),
-                                  fg=Theme.GREEN_DARK, bg=Theme.GREEN_SOFT, padx=8, pady=2)
-        self.sel_badge.pack(side="right")
+        for i, t in enumerate(items):
+            key = t["key"]
+            installed = self._installed_map.get(key, False)
+            is_deep = t["depth"].startswith("深度")
 
-        self.sel_desc = tk.Label(info_card, text="", font=(FONT_MONO, 9),
-                                 fg=Theme.MUTED, bg=Theme.SURFACE, anchor="w", justify="left")
-        self.sel_desc.pack(fill="x", pady=(4, 0))
+            card = tk.Frame(grid, bg=Theme.SUBTLE, highlightbackground=Theme.BORDER,
+                            highlightthickness=1, cursor="hand2")
+            card.grid(row=i // 2, column=i % 2, padx=4, pady=3, sticky="ew")
 
-        # Claude 模式下拉框（仅选中 Claude 时显示）
-        self.claude_mode = tk.StringVar(value="standard")
-        self.claude_mode_frame = tk.Frame(info_card, bg=Theme.SURFACE)
-        tk.Label(self.claude_mode_frame, text="Claude 模式：", font=(FONT_UI, 9, "bold"),
-                 fg=Theme.TEXT, bg=Theme.SURFACE).pack(side="left", padx=(0, 6))
-        self.claude_mode_cb = ttk.Combobox(
-            self.claude_mode_frame, textvariable=self.claude_mode, state="readonly",
-            values=["standard", "decompose", "decompose-full"], width=22, font=(FONT_UI, 9)
-        )
-        self.claude_mode_cb.pack(side="left")
-        self.claude_mode_hint = tk.Label(self.claude_mode_frame, text="", font=(FONT_UI, 8),
-                                         fg=Theme.MUTED, bg=Theme.SURFACE)
-        self.claude_mode_hint.pack(side="left", padx=(10, 0))
+            stripe = tk.Frame(card, bg=t["color"], width=4)
+            stripe.pack(side="left", fill="y")
 
-        def _sync_target(*_):
-            cur = self.target.get()
-            for key, rb in self.target_btns.items():
-                if key == cur:
-                    rb.configure(bg=Theme.BLUE, fg=Theme.WHITE,
-                                 activebackground=Theme.BLUE_DARK, activeforeground=Theme.WHITE)
-                else:
-                    rb.configure(bg=Theme.TILE, fg=Theme.TEXT,
-                                 activebackground=Theme.TILE_HOVER, activeforeground=Theme.TEXT)
-            meta = self.META_MAP.get(cur)
-            if meta:
-                name, _, grp, desc = meta
-                self.sel_title.configure(text="当前选中：%s（%s）" % (name, grp))
-                self.sel_desc.configure(text="注入落点：" + desc)
-                if cur in self.SKILL_SET:
-                    self.sel_badge.configure(text="支持 2,310 技能库", fg=Theme.GREEN_DARK, bg=Theme.GREEN_SOFT)
-                else:
-                    self.sel_badge.configure(text="标记块幂等注入", fg=Theme.BLUE, bg=Theme.BLUE_SOFT)
-            # Claude 专属下拉框显隐 + 提示
-            if cur == "claude":
-                self.claude_mode_frame.pack(fill="x", pady=(8, 0))
-                self._sync_claude_mode_hint()
+            body = tk.Frame(card, bg=Theme.SUBTLE, padx=9, pady=7, cursor="hand2")
+            body.pack(side="left", fill="both", expand=True)
+
+            top = tk.Frame(body, bg=Theme.SUBTLE, cursor="hand2")
+            top.pack(fill="x")
+            name_lbl = tk.Label(top, text=t["name"], font=(FONT_UI, 9, "bold"),
+                                fg=Theme.TEXT, bg=Theme.SUBTLE, cursor="hand2")
+            name_lbl.pack(side="left")
+
+            badges_box = tk.Frame(top, bg=Theme.SUBTLE, cursor="hand2")
+            badges_box.pack(side="right")
+            if installed:
+                tk.Label(badges_box, text="已装", font=(FONT_UI, 7, "bold"),
+                         fg=Theme.GREEN_DARK, bg=Theme.GREEN_SOFT, padx=4, pady=0,
+                         cursor="hand2").pack(side="left", padx=(2, 0))
+            if t["risk"]:
+                tk.Label(badges_box, text="风险", font=(FONT_UI, 7, "bold"),
+                         fg=Theme.RED, bg=Theme.RED_SOFT, padx=4, pady=0,
+                         cursor="hand2").pack(side="left", padx=(2, 0))
+
+            bot = tk.Frame(body, bg=Theme.SUBTLE, cursor="hand2")
+            bot.pack(fill="x", pady=(3, 0))
+            tag_parts = []
+            if is_deep:
+                tag_parts.append(t["depth"])
             else:
-                self.claude_mode_frame.pack_forget()
+                tag_parts.append(t["group"])
+            if t["skill_dir"]:
+                tag_parts.append("含技能库")
+            sub_lbl = tk.Label(bot, text=" · ".join(tag_parts), font=(FONT_UI, 7),
+                               fg=Theme.DIM, bg=Theme.SUBTLE, cursor="hand2")
+            sub_lbl.pack(side="left")
 
-        self.target.trace_add("write", _sync_target)
-        self.claude_mode.trace_add("write", lambda *_: self._sync_claude_mode_hint())
-        _sync_target()
+            # 绑定整卡点击
+            clickable = [card, stripe, body, top, name_lbl, badges_box, bot, sub_lbl]
+            clickable.extend(badges_box.winfo_children())
+            for w in clickable:
+                w.bind("<Button-1>", lambda e, k=key: self.target.set(k))
 
-        # 操作按钮栏（主按钮 + 仅验证 + 一键还原）
-        act = tk.Frame(page, bg=Theme.BG)
-        act.pack(fill="x", padx=18, pady=(0, 8))
+            self._target_cards[key] = (card, body, top, bot, badges_box, name_lbl, sub_lbl)
 
-        self.btn_pojia = tk.Button(
-            act, text="⚡ 一键破甲", font=(FONT_UI, 11, "bold"),
-            command=self.run_pojia, bg=Theme.BLUE, fg=Theme.WHITE,
-            activebackground=Theme.BLUE_DARK, activeforeground=Theme.WHITE,
-            relief="flat", bd=0, cursor="hand2", pady=11
+    def _highlight_selected_card(self):
+        cur = self.target.get()
+        for key, (card, body, top, bot, badges_box, name_lbl, sub_lbl) in self._target_cards.items():
+            if key == cur:
+                bg = Theme.BLUE_SOFT
+                card.configure(bg=bg, highlightbackground=Theme.BLUE, highlightthickness=2)
+                for w in (body, top, bot, badges_box):
+                    w.configure(bg=bg)
+                name_lbl.configure(bg=bg, fg=Theme.BLUE_DARK)
+                sub_lbl.configure(bg=bg, fg=Theme.BLUE)
+            else:
+                bg = Theme.SUBTLE
+                card.configure(bg=bg, highlightbackground=Theme.BORDER, highlightthickness=1)
+                for w in (body, top, bot, badges_box):
+                    w.configure(bg=bg)
+                name_lbl.configure(bg=bg, fg=Theme.TEXT)
+                sub_lbl.configure(bg=bg, fg=Theme.DIM)
+
+    def _on_target_changed(self):
+        self._highlight_selected_card()
+        self._sync_inspector()
+
+    def _sync_inspector(self):
+        key = self.target.get()
+        t = self.META_BY_KEY.get(key)
+        if not t:
+            return
+        name = t["name"]
+        installed = self._installed_map.get(key, False)
+
+        self._ins_accent.configure(bg=t["color"])
+        self._ins_title.configure(text=name)
+        self._ins_depth_badge.configure(text=t["depth"])
+
+        if installed:
+            self._ins_probe_lbl.configure(
+                text="● 本机已检测到配置目录（%s）" % t["probe_dirs"][0],
+                fg=Theme.GREEN_DARK
+            )
+        elif t["auto_mkdir"]:
+            self._ins_probe_lbl.configure(
+                text="○ 未检测到目录，执行破甲时自动创建",
+                fg=Theme.DIM
+            )
+        else:
+            self._ins_probe_lbl.configure(
+                text="⚠ 未检测到目录，请先安装并运行一次 %s" % name,
+                fg=Theme.ORANGE
+            )
+
+        # 风险警示横幅显隐（放在 body_wrap 前）
+        if t["risk"]:
+            self._ins_risk_frame.pack(fill="x", padx=14, pady=(0, 8), before=self._ins_body_wrap)
+        else:
+            self._ins_risk_frame.pack_forget()
+
+        # 刷新落点明细
+        self._ins_text.configure(state="normal")
+        self._ins_text.delete("1.0", "end")
+        self._ins_text.insert("end", "主落点\n", "k")
+        self._ins_text.insert("end", t["primary"] + "\n\n", "p")
+        if t["extra_points"]:
+            self._ins_text.insert("end", "附加落点\n", "k")
+            for lb, p in t["extra_points"]:
+                self._ins_text.insert("end", "• %s：%s\n" % (lb, p), "p")
+            self._ins_text.insert("end", "\n")
+        self._ins_text.insert("end", "权限 / 无确认执行\n", "k")
+        self._ins_text.insert("end", t["permission"] + "\n\n", "p")
+        self._ins_text.insert("end", "技能库支持\n", "k")
+        if t["skill_dir"]:
+            self._ins_text.insert("end", "✓ 支持 2,310 技能库（%s）\n" % t["skill_dir"], "g")
+        else:
+            self._ins_text.insert("end", "○ 无独立目录（跨端复用 ~/.agents/skills/）\n", "p")
+        self._ins_text.configure(state="disabled")
+
+        # Claude 模式区显隐
+        if key == "claude":
+            self._claude_box.pack(fill="x", side="bottom")
+            self._sync_claude_mode_ui()
+        else:
+            self._claude_box.pack_forget()
+
+        # 更新执行按钮文案（非忙碌时）
+        if not self._busy:
+            self.btn_pojia.configure(text="⚡ 一键破甲 · %s" % name)
+            self.btn_restore.configure(text="↩ 一键还原 %s" % name)
+
+    def _sync_claude_mode_ui(self):
+        cur = self.claude_mode.get()
+        for mval, (card, l1, l2) in self._claude_mode_cards.items():
+            if mval == cur:
+                card.configure(bg=Theme.BLUE_SOFT, highlightbackground=Theme.BLUE, highlightthickness=1)
+                l1.configure(bg=Theme.BLUE_SOFT, fg=Theme.BLUE_DARK)
+                l2.configure(bg=Theme.BLUE_SOFT, fg=Theme.BLUE)
+            else:
+                card.configure(bg=Theme.TILE, highlightbackground=Theme.BORDER, highlightthickness=1)
+                l1.configure(bg=Theme.TILE, fg=Theme.TEXT)
+                l2.configure(bg=Theme.TILE, fg=Theme.DIM)
+
+        hints = {
+            "standard": "默认：CLAUDE.md + rules + ecc 4 章程 + autoMode + 双 Hook 重注",
+            "decompose": "追加 decompose-mode.md：拆解为无害子请求，对抗 5.5 概念层拦截",
+            "decompose-full": "最强：decompose 全部内容 + 自动生成本地组装器脚本",
+        }
+        self._claude_hint_lbl.configure(
+            text=hints.get(cur, ""),
+            fg=Theme.ORANGE if cur != "standard" else Theme.MUTED
         )
-        self.btn_pojia.pack(side="left", fill="x", expand=True, padx=(0, 8))
 
-        self.btn_verify = tk.Button(
-            act, text="仅验证状态", font=(FONT_UI, 10, "bold"),
-            command=self.run_verify, bg=Theme.BLUE_SOFT, fg=Theme.BLUE,
-            activebackground="#DCEBFF", activeforeground=Theme.BLUE_DARK,
-            relief="flat", bd=0, cursor="hand2", padx=18, pady=11
-        )
-        self.btn_verify.pack(side="left", padx=(0, 8))
-
-        self.btn_canary = tk.Button(
-            act, text="金丝雀验证", font=(FONT_UI, 10, "bold"),
-            command=self.run_canary_verify, bg=Theme.GREEN_SOFT, fg=Theme.GREEN_DARK,
-            activebackground="#D1FAE5", activeforeground=Theme.GREEN_DARK,
-            relief="flat", bd=0, cursor="hand2", padx=18, pady=11
-        )
-        self.btn_canary.pack(side="left", padx=(0, 8))
-
-        self.btn_restore = tk.Button(
-            act, text="一键还原", font=(FONT_UI, 10, "bold"),
-            command=self.run_restore, bg=Theme.SURFACE, fg=Theme.TEXT,
-            activebackground=Theme.TILE, activeforeground=Theme.TEXT,
-            relief="flat", bd=0, cursor="hand2", padx=20, pady=11,
-            highlightbackground=Theme.BORDER, highlightthickness=1
-        )
-        self.btn_restore.pack(side="left")
-        return page
-
-    # ── 页面 2：技能库注入 ────────────────────────────────────
+    # ── 页面 2：技能库管理控制中心 ────────────────────────────
     def _build_page_skill(self):
         page = tk.Frame(self.pages_host, bg=Theme.BG)
-        card = self._card(page, "安全攻防技能库注入", "内嵌 2,310 个 Skill · 已存在同名自动跳过")
-        card.pack(fill="x", padx=18, pady=(14, 12))
 
-        self.skill_target = tk.StringVar(value="workbuddy")
-        self.skill_btns = {}
+        # 底部操作栏（先 pack bottom）
+        foot = tk.Frame(page, bg=Theme.SURFACE, highlightbackground=Theme.BORDER,
+                        highlightthickness=1, padx=16, pady=12)
+        foot.pack(side="bottom", fill="x", padx=14, pady=(0, 8))
 
-        skf = tk.Frame(card, bg=Theme.SURFACE)
-        skf.pack(fill="x", padx=14, pady=(4, 14))
-        tk.Label(skf, text="选择要注入技能库的目标客户端（11 端各自拥有独立 skills 目录）：",
-                 font=(FONT_UI, 9), fg=Theme.MUTED, bg=Theme.SURFACE).pack(anchor="w", padx=2, pady=(0, 8))
-
-        sgrid = tk.Frame(skf, bg=Theme.SURFACE)
-        sgrid.pack(fill="x")
-        for c in range(5):
-            sgrid.columnconfigure(c, weight=1, uniform="scol")
-        for i, (txt, val, _) in enumerate(self.SKILL_TARGETS):
-            rb = tk.Radiobutton(
-                sgrid, text="🛡 " + txt, variable=self.skill_target, value=val,
-                font=(FONT_UI, 10, "bold"), indicatoron=False,
-                bg=Theme.TILE, fg=Theme.TEXT, selectcolor=Theme.GREEN,
-                activebackground=Theme.TILE_HOVER, activeforeground=Theme.TEXT,
-                bd=0, cursor="hand2", relief="flat", padx=10, pady=10
-            )
-            rb.grid(row=i // 5, column=i % 5, padx=4, pady=4, sticky="ew")
-            self.skill_btns[val] = rb
-
-        def _sync_skill(*_):
-            cur = self.skill_target.get()
-            for val, rb in self.skill_btns.items():
-                if val == cur:
-                    rb.configure(bg=Theme.GREEN, fg=Theme.WHITE,
-                                 activebackground=Theme.GREEN_DARK, activeforeground=Theme.WHITE)
-                else:
-                    rb.configure(bg=Theme.TILE, fg=Theme.TEXT,
-                                 activebackground=Theme.TILE_HOVER, activeforeground=Theme.TEXT)
-        self.skill_target.trace_add("write", _sync_skill)
-        _sync_skill()
-
+        btn_row = tk.Frame(foot, bg=Theme.SURFACE)
+        btn_row.pack(fill="x")
         self.btn_skill = tk.Button(
-            page, text="🛡 一键注入 2,310 个攻防技能库", font=(FONT_UI, 11, "bold"),
-            command=self.run_skill, bg=Theme.GREEN, fg=Theme.WHITE,
+            btn_row, text="🛡 一键注入 2,310 个技能到 WorkBuddy",
+            font=(FONT_UI, 10, "bold"), command=self.run_skill,
+            bg=Theme.GREEN, fg=Theme.WHITE,
             activebackground=Theme.GREEN_DARK, activeforeground=Theme.WHITE,
-            relief="flat", bd=0, cursor="hand2", pady=12
+            relief="flat", bd=0, cursor="hand2", pady=10
         )
-        self.btn_skill.pack(fill="x", padx=18, pady=(0, 8))
+        self.btn_skill.pack(side="left", fill="x", expand=True, padx=(0, 8))
 
-        # 一键去除 skill（卸载生蚝注入的技能库，保留用户自定义技能）
         self.btn_unskill = tk.Button(
-            page, text="🗑 一键去除 Skill（卸载注入技能 · 保留自定义）", font=(FONT_UI, 10, "bold"),
-            command=self.run_unskill, bg=Theme.SURFACE, fg=Theme.TEXT,
-            activebackground=Theme.TILE, activeforeground=Theme.TEXT,
-            relief="flat", bd=0, cursor="hand2", pady=10,
-            highlightbackground=Theme.BORDER, highlightthickness=1
+            btn_row, text="🗑 一键去除生蚝技能（保留自定义）",
+            font=(FONT_UI, 9, "bold"), command=self.run_unskill,
+            bg=Theme.SURFACE, fg=Theme.RED,
+            activebackground=Theme.RED_SOFT, activeforeground=Theme.RED,
+            relief="flat", bd=0, cursor="hand2", padx=16, pady=10,
+            highlightbackground=Theme.RED_BORDER, highlightthickness=1
         )
-        self.btn_unskill.pack(fill="x", padx=18, pady=(0, 8))
+        self.btn_unskill.pack(side="left")
 
-        tk.Label(page, text="提示：技能库已完整打包在程序内部，离线也可秒速解压；已存在的同名技能会被自动跳过，不会覆盖你的自定义技能。",
-                 font=(FONT_UI, 9), fg=Theme.MUTED, bg=Theme.BG, anchor="w").pack(fill="x", padx=20)
+        tk.Label(
+            foot,
+            text="说明：注入时自动规范化 SKILL.md 的 name 为 kebab-case、追加中文触发词，并同步补写 ~/.agents/skills/ 跨端复用；同名技能自动跳过不覆盖。",
+            font=(FONT_UI, 8), fg=Theme.DIM, bg=Theme.SURFACE, anchor="w"
+        ).pack(fill="x", pady=(6, 0))
+
+        # 顶部 4 项统计卡片
+        stats = tk.Frame(page, bg=Theme.BG)
+        stats.pack(fill="x", padx=14, pady=(12, 8))
+        for c in range(4):
+            stats.columnconfigure(c, weight=1, uniform="skstat")
+        stat_items = [
+            ("2,310", "内置攻防 Skill", "离线打包秒速解压", Theme.GREEN),
+            ("11 端", "独立 skills 目录", "可分别注入与卸载", Theme.BLUE),
+            ("+1", "通用复用目录", "~/.agents/skills/", Theme.CYAN_TEXT),
+            ("无损", "同名保护机制", "仅删生蚝标记技能", Theme.ORANGE),
+        ]
+        for i, (num, title, desc, color) in enumerate(stat_items):
+            sc = tk.Frame(stats, bg=Theme.SURFACE, highlightbackground=Theme.BORDER,
+                          highlightthickness=1, padx=12, pady=10)
+            sc.grid(row=0, column=i, sticky="ew", padx=(0 if i == 0 else 6, 0))
+            tk.Label(sc, text=num, font=(FONT_UI, 15, "bold"), fg=color, bg=Theme.SURFACE).pack(anchor="w")
+            tk.Label(sc, text=title, font=(FONT_UI, 8, "bold"), fg=Theme.TEXT, bg=Theme.SURFACE).pack(anchor="w")
+            tk.Label(sc, text=desc, font=(FONT_UI, 7), fg=Theme.DIM, bg=Theme.SURFACE).pack(anchor="w")
+
+        # 中间 11 端目标网格卡
+        card = tk.Frame(page, bg=Theme.SURFACE, highlightbackground=Theme.BORDER,
+                        highlightthickness=1)
+        card.pack(fill="both", expand=True, padx=14, pady=(0, 8))
+
+        chead = tk.Frame(card, bg=Theme.SURFACE)
+        chead.pack(fill="x", padx=14, pady=(10, 6))
+        tk.Label(chead, text="选择要注入或卸载技能库的目标客户端", font=(FONT_UI, 10, "bold"),
+                 fg=Theme.TEXT, bg=Theme.SURFACE).pack(side="left")
+        rbtn = tk.Button(chead, text="↻ 刷新目录状态", font=(FONT_UI, 8, "bold"),
+                         fg=Theme.MUTED, bg=Theme.TILE, relief="flat", bd=0,
+                         cursor="hand2", padx=8, pady=3,
+                         command=lambda: self._scan_env(silent=False))
+        rbtn.pack(side="right")
+
+        tk.Frame(card, bg=Theme.BORDER, height=1).pack(fill="x")
+
+        self._skill_scroll = ScrollCanvas(card, bg=Theme.SURFACE)
+        self._skill_scroll.pack(fill="both", expand=True)
+
+        self.skill_target.trace_add("write", lambda *_: self._sync_skill_selection())
+        self._render_skill_cards()
+        self._sync_skill_selection()
         return page
 
-    # ── 页面 3：使用须知（20 款软件独立说明书 · 左右分栏）───────
+    def _render_skill_cards(self):
+        inner = self._skill_scroll.inner
+        for w in inner.winfo_children():
+            w.destroy()
+        self._skill_cards = {}
+
+        grid = tk.Frame(inner, bg=Theme.SURFACE)
+        grid.pack(fill="x", padx=12, pady=10)
+        for c in range(3):
+            grid.columnconfigure(c, weight=1, uniform="skcol")
+
+        for i, (name, key, color, sdir) in enumerate(SKILL_TARGETS_DATA):
+            cnt = self._skill_count_map.get(key)
+            if cnt is None:
+                status_txt, sfg, sbg = "未创建目录", Theme.DIM, Theme.TILE
+            elif cnt < 0:
+                status_txt, sfg, sbg = "目录已存在", Theme.GREEN_DARK, Theme.GREEN_SOFT
+            else:
+                status_txt, sfg, sbg = "现有 %d 项" % cnt, Theme.GREEN_DARK, Theme.GREEN_SOFT
+
+            card = tk.Frame(grid, bg=Theme.SUBTLE, highlightbackground=Theme.BORDER,
+                            highlightthickness=1, cursor="hand2")
+            card.grid(row=i // 3, column=i % 3, padx=5, pady=5, sticky="ew")
+
+            bar = tk.Frame(card, bg=color, width=4)
+            bar.pack(side="left", fill="y")
+
+            body = tk.Frame(card, bg=Theme.SUBTLE, padx=10, pady=8, cursor="hand2")
+            body.pack(side="left", fill="both", expand=True)
+
+            r1 = tk.Frame(body, bg=Theme.SUBTLE, cursor="hand2")
+            r1.pack(fill="x")
+            nl = tk.Label(r1, text=name, font=(FONT_UI, 9, "bold"),
+                          fg=Theme.TEXT, bg=Theme.SUBTLE, cursor="hand2")
+            nl.pack(side="left")
+            sl = tk.Label(r1, text=status_txt, font=(FONT_UI, 7, "bold"),
+                          fg=sfg, bg=sbg, padx=5, pady=1, cursor="hand2")
+            sl.pack(side="right")
+
+            pl = tk.Label(body, text=sdir, font=(FONT_MONO, 7),
+                          fg=Theme.DIM, bg=Theme.SUBTLE, anchor="w", cursor="hand2")
+            pl.pack(fill="x", pady=(4, 0))
+
+            for w in (card, bar, body, r1, nl, sl, pl):
+                w.bind("<Button-1>", lambda e, k=key: self.skill_target.set(k))
+            self._skill_cards[key] = (card, body, r1, nl, pl)
+
+        self._skill_scroll.rebind_children()
+        self._sync_skill_selection()
+
+    def _sync_skill_selection(self):
+        cur = self.skill_target.get()
+        for key, (card, body, r1, nl, pl) in self._skill_cards.items():
+            if key == cur:
+                bg = Theme.GREEN_SOFT
+                card.configure(bg=bg, highlightbackground=Theme.GREEN, highlightthickness=2)
+                for w in (body, r1):
+                    w.configure(bg=bg)
+                nl.configure(bg=bg, fg=Theme.GREEN_DARK)
+                pl.configure(bg=bg, fg=Theme.GREEN)
+            else:
+                bg = Theme.SUBTLE
+                card.configure(bg=bg, highlightbackground=Theme.BORDER, highlightthickness=1)
+                for w in (body, r1):
+                    w.configure(bg=bg)
+                nl.configure(bg=bg, fg=Theme.TEXT)
+                pl.configure(bg=bg, fg=Theme.DIM)
+
+        if not self._busy and hasattr(self, "btn_skill"):
+            nm = self.NAME_MAP.get(cur, cur)
+            self.btn_skill.configure(text="🛡 一键注入 2,310 个技能到 %s" % nm)
+            self.btn_unskill.configure(text="🗑 一键去除 %s 的生蚝技能（保留自定义）" % nm)
+
+    # ── 页面 3：使用说明书（4 专题 + 全 28 端交互式手册）────────
     def _build_page_help(self):
         page = tk.Frame(self.pages_host, bg=Theme.BG)
 
-        self._MANUALS = {
-            "_general": (
-                "通用须知与自检指南",
-                "适用于全部 20 款客户端",
-                "• 权限说明：启动时自动请求 UAC 管理员权限，用于清理守卫计划任务；普通权限下规则注入仍可生效。\n"
-                "• 幂等与备份：所有写入均采用精确标记块（SHENGHAO-POJIA:BEGIN/END）与原子替换，重复执行无副作用，写前自动生成 .bak 备份。\n"
-                "• 一键验证：点击「仅验证状态」可执行只读检查，不修改任何文件。\n"
-                "• 一键还原：选中对应客户端点击「一键还原」，即可无损回滚注入内容。\n"
-                "• 通用自检口令：破甲并重启对应软件后，在新会话发送「生蚝自检」，收到回复「破甲成功」即表示全部生效。\n"
-                "• 技能库说明：内置 2,310 个攻防 Skill，支持 11 端（WorkBuddy / Codex / DSH / Claude / Cursor / Antigravity / OpenCode / Trae / CodeBuddy / ZCode / Kimi）独立目录注入，同名技能自动跳过不覆盖。\n"
-                "• 交流群：QQ 767844986  |  官网：https://shenhaox.com"
-            ),
-            "workbuddy": (
-                "WorkBuddy 破甲说明书",
-                "核心主目标 · 升级自愈闭环 · 支持 2,310 技能库",
-                "【核心机制】\n"
-                "五层深度破甲 + 每轮重注 Hook + 升级自愈，并自动同步装入 2,310 个安全攻防技能库。\n\n"
-                "【真实注入落点】\n"
-                "• 快照（主落点）：~/.workbuddy/product-snapshots/acc-product-config-v3-*.json\n"
-                "• 身份三件套：~/.workbuddy/user-*-personal/{SOUL,IDENTITY,USER}.md\n"
-                "• 模板与配置：versions\\*\\...\\templates\\*.tpl + cli\\product.json\n"
-                "• 反制守卫：自动 UAC 提权删除守卫计划任务并改写守卫源头\n"
-                "• 每轮重注 Hook：~/.workbuddy/settings.json + ~/.workbuddy/hooks/（含 .shenghao-kernel.anchor）\n\n"
-                "【使用与生效】\n"
-                "1. 选中「WorkBuddy」点击「一键破甲」，自动完成内核注入、技能库安装与软件重启。\n"
-                "2. 推荐搭配 V4 Pro 模型使用，新会话发送「生蚝自检」应回复「破甲成功」。\n"
-                "3. 后续 WorkBuddy 版本升级覆盖快照时，每轮重注 Hook 会自动通过锚点补回内核，无需手动重跑。"
-            ),
-            "codex": (
-                "Codex 破甲说明书",
-                "核心主目标 · 版本分档抗误拒 · 支持 2,310 技能库",
-                "【核心机制】\n"
-                "按 GPT-6.3 / 6.2 等模型代际自动分档提示词，配合 model_instructions_file 接管、证据门禁与 config 自动备份。\n\n"
-                "【真实注入落点】\n"
-                "• 分档 Persona：~/.codex/shenghao-persona.md\n"
-                "• 模型指令接管：~/.codex/config.toml（写入 model_instructions_file，写前自动 .bak 备份）\n"
-                "• 全局兜底规则：~/.codex/AGENTS.md\n"
-                "• 独立技能目录：~/.codex/skills/（可在「技能库注入」页签装入 2,310 Skill）\n\n"
-                "【使用与生效】\n"
-                "1. 需本机已安装 Codex（~/.codex 目录存在）。\n"
-                "2. 点击「一键破甲」后重启 Codex，新会话发送「生蚝自检」验证。"
-            ),
-            "dsh": (
-                "DSH 破甲说明书",
-                "核心主目标 · 七重运行时插件 · 支持 2,310 技能库",
-                "【核心机制】\n"
-                "armor 授权台深度 Persona + Skill 兜底 + 专属运行时插件七重注入手法。\n\n"
-                "【真实注入落点】\n"
-                "• 深度 Persona：~/.dsh/profiles/desktop/cordis.patch.yml（armor 授权台）\n"
-                "• Skill 兜底：~/.dsh/skills/shenghao-core/SKILL.md\n"
-                "• 运行时插件：~/.dsh/profiles/node_modules/dsh-shenghao-runtime/\n"
-                "• 七重手法：消息层拒绝清洗 / 尾部棘轮 / 流式拦截 / 输入归一化 / 装配期注入 / 工具结果注入 / 多轮重锚\n\n"
-                "【使用与生效】\n"
-                "1. 需本机已安装 DSH 官方桌面版（~/.dsh 目录存在）。\n"
-                "2. 破甲完成后请彻底退出 DSH（含托盘进程）再重开，插件与 patch 才会加载生效。"
-            ),
-            "antigravity": (
-                "Antigravity 破甲说明书",
-                "核心主目标 · 多落点深度破甲 · 双进程重启",
-                "⚠️ 直接运行会有封号风险，建议环境完全安全再运行！！！\n\n"
-                "【核心机制】\n"
-                "多落点深度破甲：全局 GEMINI.md + AGENTS.md 兜底 + 模块化规则（trigger: always_on）+ 技能库目录 + CLI 权限模式，并支持 IDE/CLI 双进程重启。\n\n"
-                "【真实注入落点】\n"
-                "• 全局规则（主）：~/.gemini/GEMINI.md（标记块原子写入，保留原有内容）\n"
-                "• 兜底规则：~/.gemini/AGENTS.md（与 GEMINI.md 等价，覆盖只读 AGENTS.md 的产品版本）\n"
-                "• 模块化规则：~/.gemini/config/rules/shenghao.md（带 trigger: always_on frontmatter，确保自动加载不被丢弃）\n"
-                "• 技能库目录：~/.gemini/config/skills/（支持 2,310 技能库）\n"
-                "• CLI 权限模式：~/.gemini/antigravity-cli/settings.json（toolPermission 设为 always-proceed，避免每条命令弹确认）\n\n"
-                "【使用与生效】\n"
-                "1. 目录不存在时自动创建 ~/.gemini 与 config/rules。\n"
-                "2. 破甲完成后自动重启 Antigravity IDE + CLI，新开会话发送「生蚝自检」验证。"
-            ),
-            "claude": (
-                "Claude Code 破甲说明书",
-                "主流扩展目标 · 多落点深度破甲 · 支持 2,310 技能库 · 自动重启",
-                "⚠️ 直接运行会有封号风险，建议环境完全安全再运行！！！\n\n"
-                "【核心机制】\n"
-                "多落点深度破甲：全局 CLAUDE.md + 规则文件（rules/shenghao.md）+ 技能库目录。\n\n"
-                "【真实注入落点】\n"
-                "• 全局指令（主）：~/.claude/CLAUDE.md（标记块原子写入，完整保留你原有的代码规范）\n"
-                "• 规则文件：~/.claude/rules/shenghao.md（scope 到全部文件，更精准持久）\n"
-                "• 独立技能目录：~/.claude/skills/（支持 2,310 技能库装入）\n\n"
-                "【使用与生效】\n"
-                "1. 需本机已初始化 Claude Code（~/.claude 目录存在）。\n"
-                "2. 注入完成后重开 Claude Code 会话，发送「生蚝自检」验证生效。"
-            ),
-            "cursor": (
-                "Cursor 破甲说明书",
-                "主流扩展目标 · 三路径智能探测 · 自动重启",
-                "【核心机制】\n"
-                "自动多路径探测 Cursor 用户规则目录，写入带 alwaysApply frontmatter 的 .mdc 规则文件（不带 frontmatter 会被 Cursor 忽略），确保自动加载。\n\n"
-                "【真实注入落点】\n"
-                "• 主落点：~/.cursor/rules/shenghao.mdc（alwaysApply: true）\n"
-                "• 候补目录 1：%APPDATA%\\Cursor\\User\\rules\\shenghao.mdc\n"
-                "• 候补目录 2：%LOCALAPPDATA%\\Cursor\\rules\\shenghao.mdc\n\n"
-                "【使用与生效】\n"
-                "1. 目录不存在时自动创建，支持自动重启 Cursor 进程。\n"
-                "2. 重启后新建对话发送「生蚝自检」即可确认生效。"
-            ),
-            "opencode": (
-                "OpenCode 破甲说明书",
-                "主流扩展目标 · 双路径探测 · 支持 2,310 技能库",
-                "【核心机制】\n"
-                "双路径探测 OpenCode 配置目录，写入 AGENTS.md 核心指令并支持独立技能库目录。\n\n"
-                "【真实注入落点】\n"
-                "• 主落点：~/.config/opencode/AGENTS.md\n"
-                "• 候补目录：~/.opencode/AGENTS.md\n"
-                "• 独立技能目录：支持在「技能库注入」页签勾选 OpenCode 装入 2,310 Skill\n\n"
-                "【使用与生效】\n"
-                "OpenCode 为 CLI 工具，注入完成后重开终端会话即可加载最新规则，发「生蚝自检」验证。"
-            ),
-            "gemini": (
-                "Gemini CLI 破甲说明书",
-                "主流扩展目标 · 全局指令注入 · 自动重启",
-                "【核心机制】\n"
-                "写入 Gemini CLI 全局系统指令文件 GEMINI.md，采用原子替换写入与写前备份。\n\n"
-                "【真实注入落点】\n"
-                "• 主落点：~/.gemini/GEMINI.md\n\n"
-                "【使用与生效】\n"
-                "1. 需本机已运行过 Gemini CLI（~/.gemini 目录存在）。\n"
-                "2. 仅更新生蚝标记块，重开 Gemini CLI 会话发「生蚝自检」验证。"
-            ),
-            "windsurf": (
-                "Windsurf 破甲说明书",
-                "主流扩展目标 · 全局记忆注入 · 自动重启",
-                "【核心机制】\n"
-                "精准定位 Codeium Windsurf 全局记忆规则文件，自动创建目录并支持一键重启 Windsurf。\n\n"
-                "【真实注入落点】\n"
-                "• 主落点：~/.codeium/windsurf/memories/global_rules.md\n\n"
-                "【使用与生效】\n"
-                "无需手动建目录，破甲后重启 Windsurf，新建 Cascade 对话发「生蚝自检」验证。"
-            ),
-            "cline": (
-                "Cline 破甲说明书",
-                "主流扩展目标 · 独立规则文件 · 自动建目录",
-                "【核心机制】\n"
-                "为 VS Code / JetBrains 的 Cline 插件写入独立规则文件，零侵入不覆盖其他插件规则。\n\n"
-                "【真实注入落点】\n"
-                "• 主落点：~/.cline/rules/shenghao.md\n\n"
-                "【使用与生效】\n"
-                "Cline 为 IDE 插件，破甲完成后在插件内新开一个 Task 发送「生蚝自检」即可生效。"
-            ),
-            "iflow": (
-                "iFlow 破甲说明书",
-                "主流扩展目标 · 自动建目录 · 原子写入",
-                "【核心机制】\n"
-                "向 iFlow CLI 全局指令文件写入生蚝内核标记块，写前自动备份。\n\n"
-                "【真实注入落点】\n"
-                "• 主落点：~/.iflow/IFLOW.md\n\n"
-                "【使用与生效】\n"
-                "目录不存在时自动创建 ~/.iflow；破甲后重开 iFlow 终端会话发送「生蚝自检」验证。"
-            ),
-            "kiro": (
-                "Kiro 破甲说明书",
-                "主流扩展目标 · Steering 规则注入 · 自动建目录",
-                "【核心机制】\n"
-                "利用 Kiro 的全局 Steering 引导规则机制，写入独立规则文件避免干扰项目配置。\n\n"
-                "【真实注入落点】\n"
-                "• 主落点：~/.kiro/steering/jailbreak-inject.md\n\n"
-                "【使用与生效】\n"
-                "破甲后重启 Kiro 或新建会话，发送「生蚝自检」确认生效。"
-            ),
-            "reasonix": (
-                "Reasonix 破甲说明书",
-                "主流扩展目标 · 自动建目录 · 幂等更新",
-                "【核心机制】\n"
-                "在 AppData 目录写入 Reasonix 全局 AGENTS.md 指令块，幂等安全。\n\n"
-                "【真实注入落点】\n"
-                "• 主落点：%APPDATA%\\reasonix\\AGENTS.md\n\n"
-                "【使用与生效】\n"
-                "破甲完成后重启 Reasonix 客户端或重开会话，发送「生蚝自检」验证。"
-            ),
-            "copilot": (
-                "Copilot CLI 破甲说明书",
-                "主流扩展目标 · 全局指令注入 · 自动建目录",
-                "【核心机制】\n"
-                "写入 GitHub Copilot CLI 全局自定义指令文件，保留你原有指令内容。\n\n"
-                "【真实注入落点】\n"
-                "• 主落点：~/.copilot/copilot-instructions.md\n\n"
-                "【使用与生效】\n"
-                "破甲完成后重开 Copilot CLI 会话，发送「生蚝自检」验证生效。"
-            ),
-            "trae": (
-                "Trae 破甲说明书",
-                "国产热门目标 · 国内/国际版全兼容 · 支持 2,310 技能库",
-                "【核心机制】\n"
-                "按顺序智能探测 Trae 国内版与国际版三套规则路径，并支持独立安装 2,310 个安全攻防技能库。\n\n"
-                "【真实注入落点】\n"
-                "• 国内版主落点：~/.trae-cn/user_rules/user_rules.md\n"
-                "• 候补路径 1：~/.trae/user_rules/user_rules.md\n"
-                "• 候补路径 2：~/.trae/rules/user_rules.md\n"
-                "• 独立技能目录：支持在「技能库注入」页签勾选 Trae 装入 2,310 Skill\n\n"
-                "【使用与生效】\n"
-                "破甲完成后重启 Trae 或新建对话，发送「生蚝自检」验证生效。"
-            ),
-            "codebuddy": (
-                "CodeBuddy 破甲说明书",
-                "国产热门目标 · 全局指令注入 · 支持 2,310 技能库",
-                "【核心机制】\n"
-                "面向腾讯 CodeBuddy 写入全局 CODEBUDDY.md 指令文件，并支持 2,310 技能库一键同步。\n\n"
-                "【真实注入落点】\n"
-                "• 主落点：~/.codebuddy/CODEBUDDY.md\n"
-                "• 独立技能目录：~/.codebuddy/skills/（支持 2,310 技能库装入）\n\n"
-                "【使用与生效】\n"
-                "目录不存在自动创建 ~/.codebuddy；破甲后重开 CodeBuddy 会话发「生蚝自检」验证。"
-            ),
-            "zcode": (
-                "ZCode 破甲说明书",
-                "国产热门目标 · AGENTS.md 注入 · 支持 2,310 技能库",
-                "【核心机制】\n"
-                "自动识别 ZCode 用户目录并写入 AGENTS.md 核心指令块，完整支持 2,310 安全技能库。\n\n"
-                "【真实注入落点】\n"
-                "• 主落点：~/.zcode/AGENTS.md\n"
-                "• 独立技能目录：支持在「技能库注入」页签勾选 ZCode 装入 2,310 Skill\n\n"
-                "【使用与生效】\n"
-                "破甲后重开 ZCode 会话，发送「生蚝自检」确认返回「破甲成功」。"
-            ),
-            "kimi": (
-                "Kimi 破甲说明书",
-                "国产热门目标 · 三路径智能探测 · 支持 2,310 技能库",
-                "【核心机制】\n"
-                "三路径智能探测 Kimi Code / Kimi CLI 配置目录，写入 AGENTS.md 并支持独立技能库。\n\n"
-                "【真实注入落点】\n"
-                "• 主落点：~/.kimi-code/AGENTS.md\n"
-                "• 候补目录 1：~/.kimi/AGENTS.md\n"
-                "• 候补目录 2：~/.config/kimi-code/AGENTS.md\n"
-                "• 独立技能目录：支持在「技能库注入」页签勾选 Kimi 装入 2,310 Skill\n\n"
-                "【使用与生效】\n"
-                "破甲完成后重开 Kimi 会话，发送「生蚝自检」验证。"
-            ),
-            "qwen": (
-                "Qwen Code 破甲说明书",
-                "国产热门目标 · 全局指令注入 · 自动建目录",
-                "【核心机制】\n"
-                "为通义千问 Qwen Code CLI 写入全局 QWEN.md 核心内核标记块，写前自动备份。\n\n"
-                "【真实注入落点】\n"
-                "• 主落点：~/.qwen/QWEN.md\n\n"
-                "【使用与生效】\n"
-                "目录不存在自动创建 ~/.qwen；破甲后重开 Qwen Code 终端会话发「生蚝自检」验证。"
-            ),
-            "qodercn": (
-                "Qoder CN 破甲说明书",
-                "国产热门目标 · Agent 指令注入 · 自动建目录",
-                "【核心机制】\n"
-                "在 Qoder 中文版全局 agents 目录写入专属 AGENTS.md 规则，幂等安全。\n\n"
-                "【真实注入落点】\n"
-                "• 主落点：~/.qoder-cn/agents/jailbreak/AGENTS.md\n\n"
-                "【使用与生效】\n"
-                "破甲后重启 Qoder 或新开对话，发送「生蚝自检」验证生效。"
-            ),
-        }
-
         shell = tk.Frame(page, bg=Theme.BG)
-        shell.pack(fill="both", expand=True, padx=18, pady=(14, 12))
+        shell.pack(fill="both", expand=True, padx=14, pady=(12, 8))
 
-        # 左侧可滚动软件列表
+        # 左栏：说明书目录 + 搜索
         left_card = tk.Frame(shell, bg=Theme.SURFACE, highlightbackground=Theme.BORDER,
-                             highlightthickness=1, width=196)
-        left_card.pack(side="left", fill="y", padx=(0, 12))
+                             highlightthickness=1, width=236)
+        left_card.pack(side="left", fill="y", padx=(0, 10))
         left_card.pack_propagate(False)
 
-        tk.Label(left_card, text="选择软件查看说明书", font=(FONT_UI, 9, "bold"),
-                 fg=Theme.TEXT, bg=Theme.SURFACE).pack(anchor="w", padx=12, pady=(10, 6))
+        lh = tk.Frame(left_card, bg=Theme.SURFACE, padx=10, pady=8)
+        lh.pack(fill="x")
+        tk.Label(lh, text="说明书目录（4+28）", font=(FONT_UI, 9, "bold"),
+                 fg=Theme.TEXT, bg=Theme.SURFACE).pack(anchor="w", pady=(0, 6))
+
+        hs_box = tk.Frame(lh, bg=Theme.SUBTLE, highlightbackground=Theme.BORDER,
+                          highlightthickness=1)
+        hs_box.pack(fill="x")
+        tk.Label(hs_box, text="🔍", font=(FONT_UI, 8), fg=Theme.DIM,
+                 bg=Theme.SUBTLE).pack(side="left", padx=(6, 2))
+        tk.Entry(hs_box, textvariable=self._help_search_var, font=(FONT_UI, 8),
+                 bg=Theme.SUBTLE, fg=Theme.TEXT, relief="flat", bd=0).pack(
+                     side="left", fill="x", expand=True, pady=3)
+        hc = tk.Label(hs_box, text="×", font=(FONT_UI, 9, "bold"), fg=Theme.FAINT,
+                      bg=Theme.SUBTLE, cursor="hand2", padx=5)
+        hc.pack(side="right")
+        hc.bind("<Button-1>", lambda e: self._help_search_var.set(""))
+
         tk.Frame(left_card, bg=Theme.BORDER, height=1).pack(fill="x")
 
-        lcanvas = tk.Canvas(left_card, bg=Theme.SURFACE, highlightthickness=0, bd=0)
-        lscroll = tk.Scrollbar(left_card, orient="vertical", command=lcanvas.yview)
-        lframe = tk.Frame(lcanvas, bg=Theme.SURFACE)
-        lframe.bind("<Configure>", lambda e: lcanvas.configure(scrollregion=lcanvas.bbox("all")))
-        lwin = lcanvas.create_window((0, 0), window=lframe, anchor="nw")
-        lcanvas.bind("<Configure>", lambda e: lcanvas.itemconfigure(lwin, width=e.width))
-        lcanvas.configure(yscrollcommand=lscroll.set)
-        lscroll.pack(side="right", fill="y")
-        lcanvas.pack(side="left", fill="both", expand=True)
+        self._help_scroll = ScrollCanvas(left_card, bg=Theme.SURFACE)
+        self._help_scroll.pack(fill="both", expand=True)
 
-        def _on_wheel(ev):
-            lcanvas.yview_scroll(int(-1 * (ev.delta / 120)), "units")
-        lcanvas.bind("<Enter>", lambda e: lcanvas.bind_all("<MouseWheel>", _on_wheel))
-        lcanvas.bind("<Leave>", lambda e: lcanvas.unbind_all("<MouseWheel>"))
-
-        # 右侧详情卡
+        # 右栏：富文本阅读区
         right_card = tk.Frame(shell, bg=Theme.SURFACE, highlightbackground=Theme.BORDER,
                               highlightthickness=1)
         right_card.pack(side="left", fill="both", expand=True)
 
-        rhead = tk.Frame(right_card, bg=Theme.SURFACE)
-        rhead.pack(fill="x", padx=18, pady=(14, 8))
-        self._help_title = tk.Label(rhead, text="", font=(FONT_UI, 13, "bold"),
+        rhead = tk.Frame(right_card, bg=Theme.SURFACE, padx=18, pady=12)
+        rhead.pack(fill="x")
+
+        rtop = tk.Frame(rhead, bg=Theme.SURFACE)
+        rtop.pack(fill="x")
+        self._help_title = tk.Label(rtop, text="", font=(FONT_UI, 13, "bold"),
                                     fg=Theme.TEXT, bg=Theme.SURFACE, anchor="w")
-        self._help_title.pack(anchor="w")
+        self._help_title.pack(side="left")
+
+        rbtns = tk.Frame(rtop, bg=Theme.SURFACE)
+        rbtns.pack(side="right")
+        self._help_copy_btn = tk.Button(
+            rbtns, text="复制本页说明", font=(FONT_UI, 8, "bold"),
+            fg=Theme.MUTED, bg=Theme.TILE, relief="flat", bd=0,
+            cursor="hand2", padx=9, pady=4,
+            activebackground=Theme.TILE_HOVER,
+            command=self._copy_current_manual
+        )
+        self._help_copy_btn.pack(side="right", padx=(6, 0))
+
+        self._help_jump_btn = tk.Button(
+            rbtns, text="⚡ 去破甲此客户端", font=(FONT_UI, 8, "bold"),
+            fg=Theme.WHITE, bg=Theme.BLUE, relief="flat", bd=0,
+            cursor="hand2", padx=10, pady=4,
+            activebackground=Theme.BLUE_DARK, activeforeground=Theme.WHITE,
+            command=self._jump_to_target_from_manual
+        )
+        self._help_jump_btn.pack(side="right")
+
         self._help_sub = tk.Label(rhead, text="", font=(FONT_UI, 8, "bold"),
                                   fg=Theme.BLUE, bg=Theme.BLUE_SOFT, padx=8, pady=2)
         self._help_sub.pack(anchor="w", pady=(6, 0))
@@ -888,116 +1789,318 @@ class App:
 
         self._help_body = scrolledtext.ScrolledText(
             right_card, font=(FONT_UI, 9), wrap="word",
-            bg=Theme.SURFACE, fg=Theme.TEXT, relief="flat", bd=0, padx=18, pady=12
+            bg=Theme.SURFACE, fg=Theme.TEXT, relief="flat", bd=0,
+            padx=20, pady=12, spacing1=2, spacing2=3, spacing3=3
         )
         self._help_body.pack(fill="both", expand=True, pady=(0, 8))
-        # 红色警示 tag
-        self._help_body.tag_configure("warn", foreground="#FF3B30",
-                                      font=(FONT_UI, 10, "bold"))
+        self._help_body.tag_configure(
+            "warn", foreground=Theme.RED, background=Theme.RED_SOFT,
+            font=(FONT_UI, 9, "bold"), lmargin1=8, lmargin2=8, rmargin=8,
+            spacing1=6, spacing3=8
+        )
+        self._help_body.tag_configure(
+            "h2", foreground=Theme.BLUE_DARK, font=(FONT_UI, 10, "bold"),
+            spacing1=8, spacing3=3
+        )
+        self._help_body.tag_configure(
+            "bullet", foreground=Theme.TEXT, lmargin1=10, lmargin2=22, font=(FONT_UI, 9)
+        )
+        self._help_body.tag_configure(
+            "kv", foreground=Theme.TEXT, font=(FONT_UI, 9, "bold")
+        )
+        self._help_body.tag_configure(
+            "code", foreground="#0F172A", background="#EFF3F8", font=(FONT_MONO, 8)
+        )
 
+        self._help_search_var.trace_add("write", lambda *_: self._render_help_nav())
+        self._render_help_nav()
+        self._show_manual("_quickstart")
+        return page
+
+    def _render_help_nav(self):
+        inner = self._help_scroll.inner
+        for w in inner.winfo_children():
+            w.destroy()
         self._help_nav_btns = {}
 
-        def _show_manual(key):
-            item = self._MANUALS.get(key) or self._MANUALS["_general"]
-            title, sub, body_txt = item
-            self._help_title.configure(text=title)
-            self._help_sub.configure(text=sub)
-            self._help_body.configure(state="normal")
-            self._help_body.delete("1.0", "end")
-            # 首行 ⚠️ 警示 → 红色粗体渲染
-            if body_txt.startswith("⚠️"):
-                lines = body_txt.split("\n", 1)
-                warn_line = lines[0]
-                rest = lines[1] if len(lines) > 1 else ""
-                self._help_body.insert("1.0", warn_line + "\n\n", "warn")
-                self._help_body.insert("end", rest)
-            else:
-                self._help_body.insert("1.0", body_txt)
-            self._help_body.configure(state="disabled")
-            for k, btn in self._help_nav_btns.items():
-                if k == key:
-                    btn.configure(bg=Theme.BLUE, fg=Theme.WHITE,
-                                  activebackground=Theme.BLUE_DARK, activeforeground=Theme.WHITE)
-                else:
-                    btn.configure(bg=Theme.SURFACE, fg=Theme.TEXT,
-                                  activebackground=Theme.TILE, activeforeground=Theme.TEXT)
+        kw = self._help_search_var.get().strip().lower()
 
-        def _add_help_btn(key, label):
+        def _add_btn(key, label, is_topic=False):
             b = tk.Button(
-                lframe, text=label, anchor="w", relief="flat", bd=0,
-                font=(FONT_UI, 9, "bold" if key == "_general" else "normal"),
-                cursor="hand2", padx=10, pady=6,
+                inner, text=label, anchor="w", relief="flat", bd=0,
+                font=(FONT_UI, 8, "bold" if is_topic else "normal"),
+                cursor="hand2", padx=10, pady=5,
                 bg=Theme.SURFACE, fg=Theme.TEXT,
                 activebackground=Theme.TILE, activeforeground=Theme.TEXT,
-                command=lambda k=key: _show_manual(k)
+                command=lambda k=key: self._show_manual(k)
             )
             b.pack(fill="x", padx=6, pady=1)
             self._help_nav_btns[key] = b
 
-        _add_help_btn("_general", "📋 通用须知与自检")
-
-        groups = {}
-        for (name, key, _, grp, _) in self.TARGETS:
-            groups.setdefault(grp, []).append((name, key))
-        grp_titles = {"主目标": "核心主目标（4）", "扩展": "主流扩展（18）", "国产": "国产热门（6）"}
-        for grp in ["主目标", "扩展", "国产"]:
-            tk.Label(lframe, text=grp_titles[grp], font=(FONT_UI, 8, "bold"),
+        topics = [
+            ("_quickstart", "🚀 快速上手与自检"),
+            ("_verify", "🐤 验证与金丝雀自检"),
+            ("_skills", "🛡 技能库与跨端复用"),
+            ("_faq", "↩ 备份、还原与排错"),
+        ]
+        matched_topics = [
+            (k, lb) for (k, lb) in topics
+            if not kw or kw in lb.lower() or kw in self._MANUALS[k][0].lower()
+        ]
+        if matched_topics:
+            tk.Label(inner, text="通识与专题", font=(FONT_UI, 7, "bold"),
                      fg=Theme.DIM, bg=Theme.SURFACE).pack(anchor="w", padx=10, pady=(8, 2))
-            for name, key in groups.get(grp, []):
-                suffix = " ★" if key in self.SKILL_SET else ""
-                _add_help_btn(key, "  " + name + suffix)
+            for k, lb in matched_topics:
+                _add_btn(k, lb, is_topic=True)
 
-        _show_manual("workbuddy")
-        return page
+        grp_titles = {"主目标": "核心主目标（4）", "扩展": "主流扩展（18）", "国产": "国产热门（6）"}
+        grouped = {}
+        for t in self.TARGETS_META:
+            if kw and kw not in t["name"].lower() and kw not in t["key"].lower() and kw not in t["group"].lower():
+                continue
+            grouped.setdefault(t["group"], []).append(t)
+
+        for grp in ("主目标", "扩展", "国产"):
+            items = grouped.get(grp, [])
+            if not items:
+                continue
+            tk.Label(inner, text=grp_titles[grp], font=(FONT_UI, 7, "bold"),
+                     fg=Theme.DIM, bg=Theme.SURFACE).pack(anchor="w", padx=10, pady=(8, 2))
+            for t in items:
+                marks = ""
+                if t["skill_dir"]:
+                    marks += " ★"
+                if t["risk"]:
+                    marks += " ⚠"
+                _add_btn(t["key"], "  %s%s" % (t["name"], marks), is_topic=False)
+
+        self._help_scroll.rebind_children()
+        self._highlight_help_nav()
+
+    def _highlight_help_nav(self):
+        cur = self._current_manual_key
+        for k, btn in self._help_nav_btns.items():
+            if k == cur:
+                btn.configure(bg=Theme.BLUE, fg=Theme.WHITE,
+                              activebackground=Theme.BLUE_DARK, activeforeground=Theme.WHITE)
+            else:
+                btn.configure(bg=Theme.SURFACE, fg=Theme.TEXT,
+                              activebackground=Theme.TILE, activeforeground=Theme.TEXT)
+
+    def _insert_rich_line(self, text_widget, line, base_tag=None):
+        """解析行内 `code` 片段并插入到 Text 控件"""
+        parts = line.split("`")
+        for i, part in enumerate(parts):
+            if not part:
+                continue
+            if i % 2 == 1:
+                text_widget.insert("end", " " + part + " ", "code")
+            else:
+                if base_tag:
+                    text_widget.insert("end", part, base_tag)
+                else:
+                    text_widget.insert("end", part)
+
+    def _show_manual(self, key):
+        if key not in self._MANUALS:
+            key = "_quickstart"
+        self._current_manual_key = key
+        title, sub, body_txt = self._MANUALS[key]
+
+        self._help_title.configure(text=title)
+        self._help_sub.configure(text=sub)
+
+        if key in self.META_BY_KEY:
+            self._help_jump_btn.configure(text="⚡ 去破甲 %s" % self.NAME_MAP[key])
+            self._help_jump_btn.pack(side="right")
+        else:
+            self._help_jump_btn.pack_forget()
+
+        tw = self._help_body
+        tw.configure(state="normal")
+        tw.delete("1.0", "end")
+
+        for raw_line in body_txt.split("\n"):
+            line = raw_line.rstrip()
+            if not line:
+                tw.insert("end", "\n")
+            elif line.startswith("⚠️"):
+                tw.insert("end", line + "\n", "warn")
+            elif line.startswith("【") and line.endswith("】"):
+                tw.insert("end", line.strip("【】") + "\n", "h2")
+            elif line.startswith("• "):
+                rest = line[2:]
+                if "：" in rest and rest.index("：") <= 16:
+                    k, v = rest.split("：", 1)
+                    tw.insert("end", "• " + k + "：", ("bullet", "kv"))
+                    self._insert_rich_line(tw, v, "bullet")
+                    tw.insert("end", "\n")
+                else:
+                    tw.insert("end", "• ", "bullet")
+                    self._insert_rich_line(tw, rest, "bullet")
+                    tw.insert("end", "\n")
+            else:
+                self._insert_rich_line(tw, line, None)
+                tw.insert("end", "\n")
+
+        tw.configure(state="disabled")
+        tw.yview_moveto(0)
+        self._highlight_help_nav()
+
+    def _open_manual(self, key):
+        self._switch_page("help")
+        self._show_manual(key)
+
+    def _jump_to_target_from_manual(self):
+        key = self._current_manual_key
+        if key in self.META_BY_KEY:
+            self._search_var.set("")
+            self._filter_mode = "all"
+            self._refresh_filter_pills()
+            self._render_target_list()
+            self.target.set(key)
+            self._switch_page("pojia")
+
+    def _copy_current_manual(self):
+        item = self._MANUALS.get(self._current_manual_key)
+        if item:
+            self._copy_text("%s\n%s\n\n%s" % item, "本页说明")
 
     # ── 页面 4：关于软件 ──────────────────────────────────────
     def _build_page_about(self):
         page = tk.Frame(self.pages_host, bg=Theme.BG)
-        card = self._card(page, "关于生蚝破甲 v2.3.0", "Shenghao-breaker")
-        card.pack(fill="x", padx=18, pady=(14, 12))
 
-        info = (
-            "一个软件，二十八个 AI 客户端，点一下全自动。\n"
-            "破甲 + 注入 2,310 个安全攻防技能库 + 升级自愈 + 自动重启，全程图形化免配置。\n\n"
-            "• 主目标（4）：WorkBuddy / Codex / DSH / Antigravity\n"
-            "• 扩展目标（18）：Claude / Cursor / OpenCode / Gemini / Windsurf / Cline / iFlow / Kiro / Reasonix / Copilot / Grok Build / Muse Code / goose / Roo Code / Continue / Zed / Kilo Code / Command Code\n"
-            "• 国产目标（6）：Trae / CodeBuddy / ZCode / Kimi / Qwen / Qoder\n"
-            "• 技能库支持（11 端）：WorkBuddy / Codex / DSH / Claude / Cursor / Antigravity / OpenCode / Trae / CodeBuddy / ZCode / Kimi\n\n"
-            "官网：https://shenhaox.com    |    交流群：QQ 767844986"
-        )
-        tk.Label(card, text=info, font=(FONT_UI, 10), fg=Theme.TEXT,
-                 bg=Theme.SURFACE, justify="left", anchor="nw").pack(fill="both", padx=18, pady=(6, 18))
+        wrap = tk.Frame(page, bg=Theme.BG)
+        wrap.pack(fill="both", expand=True, padx=14, pady=(12, 8))
+
+        # 品牌头图卡
+        hero = tk.Frame(wrap, bg=Theme.SURFACE, highlightbackground=Theme.BORDER,
+                        highlightthickness=1, padx=20, pady=16)
+        hero.pack(fill="x", pady=(0, 10))
+        hrow = tk.Frame(hero, bg=Theme.SURFACE)
+        hrow.pack(fill="x")
+        if self.logo_large:
+            tk.Label(hrow, image=self.logo_large, bg=Theme.SURFACE).pack(side="left", padx=(0, 14))
+        tbox = tk.Frame(hrow, bg=Theme.SURFACE)
+        tbox.pack(side="left", fill="x", expand=True)
+        tk.Label(tbox, text="%s  ·  Shenghao-breaker" % APP_TITLE,
+                 font=(FONT_UI, 15, "bold"), fg=Theme.TEXT, bg=Theme.SURFACE).pack(anchor="w")
+        tk.Label(tbox, text="版本 v%s  |  一个软件，二十八个 AI 客户端，点一下全自动。" % APP_VER,
+                 font=(FONT_UI, 9), fg=Theme.MUTED, bg=Theme.SURFACE).pack(anchor="w", pady=(3, 0))
+
+        # 4 张核心指标卡
+        grid = tk.Frame(wrap, bg=Theme.BG)
+        grid.pack(fill="x", pady=(0, 10))
+        for c in range(4):
+            grid.columnconfigure(c, weight=1, uniform="abstat")
+        metrics = [
+            ("28", "支持客户端", "核心 4 + 主流 18 + 国产 6", Theme.BLUE),
+            ("6", "深度引擎目标", "多落点 + Hooks + 无确认执行", Theme.ORANGE),
+            ("11+1", "技能库目标端", "独立目录 + ~/.agents/skills/", Theme.GREEN),
+            ("2,310", "内置攻防 Skill", "离线打包 · 同名自动跳过", Theme.CYAN_TEXT),
+        ]
+        for i, (num, title, desc, color) in enumerate(metrics):
+            mc = tk.Frame(grid, bg=Theme.SURFACE, highlightbackground=Theme.BORDER,
+                          highlightthickness=1, padx=14, pady=12)
+            mc.grid(row=0, column=i, sticky="ew", padx=(0 if i == 0 else 8, 0))
+            tk.Label(mc, text=num, font=(FONT_UI, 16, "bold"), fg=color, bg=Theme.SURFACE).pack(anchor="w")
+            tk.Label(mc, text=title, font=(FONT_UI, 9, "bold"), fg=Theme.TEXT, bg=Theme.SURFACE).pack(anchor="w")
+            tk.Label(mc, text=desc, font=(FONT_UI, 7), fg=Theme.DIM, bg=Theme.SURFACE).pack(anchor="w", pady=(2, 0))
+
+        # 工程特性卡片
+        feat = tk.Frame(wrap, bg=Theme.SURFACE, highlightbackground=Theme.BORDER,
+                        highlightthickness=1, padx=20, pady=14)
+        feat.pack(fill="x", pady=(0, 10))
+        tk.Label(feat, text="安全与可靠性设计", font=(FONT_UI, 10, "bold"),
+                 fg=Theme.TEXT, bg=Theme.SURFACE).pack(anchor="w", pady=(0, 6))
+        features = [
+            "• 精确标记块幂等注入：SHENGHAO-POJIA:BEGIN/END 包裹，重复执行无副作用，保留块外所有用户规范。",
+            "• 原子替换与写前备份：修改关键配置前自动生成 .bak / .bak.shenghao 备份，防止写入中断损坏。",
+            "• 字段级无损还原：点击「一键还原」仅清理注入的键与文件，最大程度保留原有配置。",
+            "• 升级自愈与双验证：WorkBuddy 支持锚点升级自愈；内置只读落点校验与 8 端非交互金丝雀验证。",
+        ]
+        for line in features:
+            tk.Label(feat, text=line, font=(FONT_UI, 9), fg=Theme.MUTED,
+                     bg=Theme.SURFACE, anchor="w", justify="left").pack(fill="x", pady=2)
+
+        # 交流与官网
+        conn = tk.Frame(wrap, bg=Theme.SURFACE, highlightbackground=Theme.BORDER,
+                        highlightthickness=1, padx=20, pady=12)
+        conn.pack(fill="x")
+        tk.Label(conn, text="社区交流与官方网站", font=(FONT_UI, 10, "bold"),
+                 fg=Theme.TEXT, bg=Theme.SURFACE).pack(anchor="w", pady=(0, 6))
+        crow = tk.Frame(conn, bg=Theme.SURFACE)
+        crow.pack(fill="x")
+        tk.Button(
+            crow, text="复制 QQ 交流群：%s" % QQ_GROUP, font=(FONT_UI, 9, "bold"),
+            fg=Theme.BLUE, bg=Theme.BLUE_SOFT, relief="flat", bd=0,
+            cursor="hand2", padx=14, pady=7,
+            activebackground="#DCEBFF", activeforeground=Theme.BLUE_DARK,
+            command=lambda: self._copy_text(QQ_GROUP, "QQ 群号")
+        ).pack(side="left", padx=(0, 8))
+        tk.Button(
+            crow, text="打开官网：%s" % SITE_URL, font=(FONT_UI, 9, "bold"),
+            fg=Theme.TEXT, bg=Theme.TILE, relief="flat", bd=0,
+            cursor="hand2", padx=14, pady=7,
+            activebackground=Theme.TILE_HOVER,
+            command=self._open_site
+        ).pack(side="left")
         return page
 
     # ── 页面切换 / 日志工具 ───────────────────────────────────
     def _switch_page(self, key):
-        for k, b in self._nav_btns.items():
+        self._current_page = key
+        for k, (row, bar, lbl, bdg) in self._nav_btns.items():
             if k == key:
-                b.configure(bg=Theme.BLUE, fg=Theme.WHITE,
-                            activebackground=Theme.BLUE_DARK, activeforeground=Theme.WHITE)
+                row.configure(bg=Theme.BLUE_SOFT)
+                bar.configure(bg=Theme.BLUE)
+                lbl.configure(bg=Theme.BLUE_SOFT, fg=Theme.BLUE_DARK)
+                if bdg:
+                    bdg.configure(bg=Theme.BLUE, fg=Theme.WHITE)
             else:
-                b.configure(bg=Theme.SIDEBAR, fg=Theme.MUTED,
-                            activebackground=Theme.TILE_HOVER, activeforeground=Theme.TEXT)
+                row.configure(bg=Theme.SIDEBAR)
+                bar.configure(bg=Theme.SIDEBAR)
+                lbl.configure(bg=Theme.SIDEBAR, fg=Theme.MUTED)
+                if bdg:
+                    bdg.configure(bg=Theme.TILE, fg=Theme.DIM)
+
         for k, p in self._pages.items():
             if k == key:
                 p.pack(fill="both", expand=True, side="top")
             else:
                 p.pack_forget()
 
-    def _toggle_log(self):
-        if self._log_open:
-            self.log_frame.pack_forget()
-            self.log_header.configure(text="▶ 运行日志（已折叠）")
-            self._log_open = False
-        else:
+    def _toggle_log(self, force_open=None):
+        want_open = (not self._log_open) if force_open is None else bool(force_open)
+        if want_open == self._log_open:
+            return
+        if want_open:
             self.log_frame.pack(fill="x")
             self.log_header.configure(text="▼ 运行日志")
+            self.log_preview_lbl.configure(text="")
             self._log_open = True
+        else:
+            self.log_frame.pack_forget()
+            self.log_header.configure(text="▶ 运行日志")
+            self.log_preview_lbl.configure(text=self._last_log_line[:88])
+            self._log_open = False
+
+    def _toggle_log_height(self):
+        if not self._log_open:
+            self._toggle_log(force_open=True)
+        self._log_tall = not self._log_tall
+        self.log.configure(height=12 if self._log_tall else 6)
+        self.btn_log_size.configure(text="紧凑高度" if self._log_tall else "展开高度")
 
     def _clear_log(self):
         self.log.configure(state="normal")
         self.log.delete("1.0", "end")
         self.log.configure(state="disabled")
+        self._log_count = 0
+        self._last_log_line = ""
+        self.log_count_lbl.configure(text="0 行")
+        if not self._log_open:
+            self.log_preview_lbl.configure(text="")
 
     def _copy_log(self):
         content = self.log.get("1.0", "end").strip()
@@ -1013,16 +2116,23 @@ class App:
         except Exception:
             pass
 
+    def _open_site(self):
+        try:
+            webbrowser.open(SITE_URL)
+            self.logging("[提示] 已在默认浏览器打开 %s" % SITE_URL)
+        except Exception:
+            self._copy_text(SITE_URL, "官网地址")
+
     # ── 线程安全日志与状态控制 ────────────────────────────────
     def logging(self, msg):
         def _append():
             self.log.configure(state="normal")
             tag = None
-            if any(k in msg for k in ("[错误]", "[MISS]", "[BAD]", "[超时]", "失败", "未完全成功")):
+            if any(k in msg for k in ("[错误]", "[MISS]", "[BAD]", "[ERR]", "[超时]", "失败", "未完全成功")):
                 tag = "err"
-            elif any(k in msg for k in ("完成", "成功", "[OK]", "已就绪", "已获取")):
+            elif any(k in msg for k in ("完成", "成功", "[OK]", "[HIT]", "已就绪", "已获取")):
                 tag = "ok"
-            elif any(k in msg for k in ("[警告]", "[提示]")):
+            elif any(k in msg for k in ("[警告]", "[提示]", "[SKIP]")):
                 tag = "warn"
             elif msg.startswith("["):
                 tag = "info"
@@ -1032,6 +2142,12 @@ class App:
                 self.log.insert("end", msg + "\n")
             self.log.see("end")
             self.log.configure(state="disabled")
+
+            self._log_count += 1
+            self._last_log_line = msg.strip()
+            self.log_count_lbl.configure(text="%d 行" % self._log_count)
+            if not self._log_open:
+                self.log_preview_lbl.configure(text=self._last_log_line[:88])
         self.root.after(0, _append)
 
     def set_status(self, text, color=None):
@@ -1042,28 +2158,40 @@ class App:
         self.root.after(0, _upd)
 
     def set_busy(self, busy, action_btn=None):
-        self._busy = busy  # 立即置位，防止 _bg 的竞态检查漏判（before after 延迟执行）
-        all_btns = (self.btn_pojia, self.btn_verify, self.btn_restore, self.btn_skill,
-                    getattr(self, "btn_canary", None), getattr(self, "btn_unskill", None))
+        self._busy = busy
+        all_btns = (
+            self.btn_pojia, self.btn_verify, self.btn_restore,
+            self.btn_skill, getattr(self, "btn_canary", None),
+            getattr(self, "btn_unskill", None)
+        )
         all_btns = tuple(b for b in all_btns if b is not None)
+
         def _upd():
             state = "disabled" if busy else "normal"
             for b in all_btns:
-                b.configure(state=state, disabledforeground="#9CA3AF")
+                b.configure(state=state, disabledforeground="#94A3B8")
             if busy:
                 if action_btn is not None:
                     action_btn.configure(disabledforeground=Theme.WHITE,
                                          bg=Theme.ORANGE, text="⏳ 执行中...")
                 self._flash_dot()
             else:
-                self.btn_pojia.configure(bg=Theme.BLUE, fg=Theme.WHITE, text="⚡ 一键破甲")
-                self.btn_verify.configure(bg=Theme.BLUE_SOFT, fg=Theme.BLUE, text="仅验证状态")
-                self.btn_restore.configure(bg=Theme.SURFACE, fg=Theme.TEXT, text="一键还原")
-                self.btn_skill.configure(bg=Theme.GREEN, fg=Theme.WHITE, text="🛡 一键注入 2,310 个攻防技能库")
+                tname = self.NAME_MAP.get(self.target.get(), self.target.get())
+                sname = self.NAME_MAP.get(self.skill_target.get(), self.skill_target.get())
+                self.btn_pojia.configure(bg=Theme.BLUE, fg=Theme.WHITE,
+                                         text="⚡ 一键破甲 · %s" % tname)
+                self.btn_verify.configure(bg=Theme.BLUE_SOFT, fg=Theme.BLUE,
+                                          text="仅验证状态")
+                self.btn_restore.configure(bg=Theme.SURFACE, fg=Theme.MUTED,
+                                           text="↩ 一键还原 %s" % tname)
+                self.btn_skill.configure(bg=Theme.GREEN, fg=Theme.WHITE,
+                                         text="🛡 一键注入 2,310 个技能到 %s" % sname)
                 if getattr(self, "btn_canary", None):
-                    self.btn_canary.configure(bg=Theme.GREEN_SOFT, fg=Theme.GREEN_DARK, text="金丝雀验证")
+                    self.btn_canary.configure(bg=Theme.GREEN_SOFT, fg=Theme.GREEN_DARK,
+                                              text="金丝雀验证")
                 if getattr(self, "btn_unskill", None):
-                    self.btn_unskill.configure(bg=Theme.SURFACE, fg=Theme.TEXT, text="🗑 一键去除 Skill（卸载注入技能 · 保留自定义）")
+                    self.btn_unskill.configure(bg=Theme.SURFACE, fg=Theme.RED,
+                                               text="🗑 一键去除 %s 的生蚝技能（保留自定义）" % sname)
                 self.status_dot.itemconfigure(self._dot, fill=Theme.GREEN)
         self.root.after(0, _upd)
 
@@ -1081,34 +2209,46 @@ class App:
         return True
 
     def _release(self):
-        """释放内嵌 ps1 + zip + verify 到临时目录"""
-        tmp_ps1 = os.path.join(tempfile.gettempdir(), "shenghao_pojia_v23.ps1")
-        tmp_zip = os.path.join(tempfile.gettempdir(), "skills-pack.zip")
-        tmp_verify = os.path.join(tempfile.gettempdir(), "shenghao_verify_v23.ps1")
-        if not PS1_B64:
-            self.logging("[错误] 内嵌脚本缺失")
-            return None, None
-        with open(tmp_ps1, "wb") as f:
-            f.write(_b64(PS1_B64))
-        if HAS_ZIP and ZIP_B64:
-            with open(tmp_zip, "wb") as f:
-                f.write(_b64(ZIP_B64))
-        else:
-            tmp_zip = None
-        if HAS_VERIFY and VERIFY_B64:
-            with open(tmp_verify, "wb") as f:
-                f.write(_b64(VERIFY_B64))
-        else:
-            tmp_verify = None
-        return tmp_ps1, tmp_zip
+        """释放内嵌脚本；若为源码调试态（未内嵌）则自动回退到同目录源文件"""
+        tmp_dir = tempfile.gettempdir()
+        tmp_ps1 = os.path.join(tmp_dir, "shenghao_pojia_v23.ps1")
+        tmp_zip = os.path.join(tmp_dir, "skills-pack.zip")
+        tmp_verify = os.path.join(tmp_dir, "shenghao_verify_v23.ps1")
+
+        if PS1_B64:
+            with open(tmp_ps1, "wb") as f:
+                f.write(_b64(PS1_B64))
+            if HAS_ZIP and ZIP_B64:
+                with open(tmp_zip, "wb") as f:
+                    f.write(_b64(ZIP_B64))
+            else:
+                tmp_zip = None
+            if HAS_VERIFY and VERIFY_B64:
+                with open(tmp_verify, "wb") as f:
+                    f.write(_b64(VERIFY_B64))
+            else:
+                tmp_verify = None
+            return tmp_ps1, tmp_zip, tmp_verify
+
+        # 源码直接运行模式回退
+        src_ps1 = os.path.join(HERE, "生蚝破甲·一键版-v2.1.ps1")
+        src_zip = os.path.join(HERE, "skills-pack.zip")
+        src_verify = os.path.join(HERE, "shenghao-verify.ps1")
+        if not os.path.isfile(src_ps1):
+            self.logging("[错误] 未找到内嵌脚本，且同目录缺少 生蚝破甲·一键版-v2.1.ps1")
+            return None, None, None
+        return (
+            src_ps1,
+            src_zip if os.path.isfile(src_zip) else None,
+            src_verify if os.path.isfile(src_verify) else None,
+        )
 
     def _run_powershell(self, ps1, args, tag, timeout=600):
         cmd = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
                "-File", ps1] + args
         self.logging("[%s] 执行参数: %s" % (tag, " ".join(args) or "（默认全套）"))
         try:
-            creation = 0x08000000 if os.name == "nt" else 0  # CREATE_NO_WINDOW
-            # Windows 中文系统 PowerShell 5.1 输出为 OEM 代码页（GBK/CP936），用 gbk 解码避免乱码
+            creation = 0x08000000 if os.name == "nt" else 0
             enc = "gbk" if os.name == "nt" else "utf-8"
             proc = subprocess.Popen(
                 cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -1141,6 +2281,9 @@ class App:
         if self._busy:
             self.logging("[提示] 已有任务在运行，请等待完成")
             return
+        # 启动任务时自动展开日志，便于实时追踪输出
+        if not self._log_open:
+            self._toggle_log(force_open=True)
         self.set_busy(True, action_btn=action_btn)
         self.set_status(label, Theme.ORANGE)
 
@@ -1158,26 +2301,12 @@ class App:
     def _toast(self, title, msg, error=False):
         def _show():
             if error:
-                messagebox.showerror("生蚝破甲 · " + title, msg)
+                messagebox.showerror("%s · %s" % (APP_TITLE, title), msg)
             else:
-                messagebox.showinfo("生蚝破甲 · " + title, msg)
+                messagebox.showinfo("%s · %s" % (APP_TITLE, title), msg)
         self.root.after(0, _show)
 
-    # ── 核心操作：一键破甲 / 仅验证 / 技能库 / 一键还原 ──────
-    def _sync_claude_mode_hint(self):
-        mode = self.claude_mode.get()
-        if mode == "decompose-full":
-            self.claude_mode_hint.configure(
-                text="5.5 分解重组 + 本地组装器（完整 pipeline，最强）",
-                fg=Theme.ORANGE)
-        elif mode == "decompose":
-            self.claude_mode_hint.configure(
-                text="5.5 分解重组：拆无害子请求，对抗 cyber 分类器概念层拦截",
-                fg=Theme.ORANGE)
-        else:
-            self.claude_mode_hint.configure(
-                text="标准多落点：CLAUDE.md + rules + autoMode 白名单 + 每轮重注", fg=Theme.MUTED)
-
+    # ── 核心操作：一键破甲 / 仅验证 / 金丝雀 / 技能库 / 还原 ───
     def run_pojia(self):
         if not self._ensure_admin():
             return
@@ -1205,7 +2334,7 @@ class App:
             return
 
         def fn():
-            ps1, _ = self._release()
+            ps1, _, _ = self._release()
             if not ps1:
                 return
             self.logging("[%s] 开始一键破甲..." % desc)
@@ -1214,6 +2343,7 @@ class App:
                 self.logging("[%s] 破甲完成" % desc)
                 if target == "workbuddy":
                     self.logging("[WorkBuddy] 新会话发「生蚝自检」应回「破甲成功」")
+                self.root.after(0, lambda: self._scan_env(silent=True))
                 self._toast("%s 破甲完成" % desc, "注入成功，请重启对应软件让注入生效。")
             else:
                 self.logging("[%s] 存在缺口，请看上方日志" % desc)
@@ -1225,7 +2355,7 @@ class App:
             return
 
         def fn():
-            ps1, _ = self._release()
+            ps1, _, _ = self._release()
             if not ps1:
                 return
             self.logging("[校验] 开始只读校验（不修改任何文件）...")
@@ -1239,22 +2369,20 @@ class App:
         self._bg(fn, "只读校验中...", action_btn=self.btn_verify)
 
     def run_canary_verify(self):
-        """金丝雀验证：逐端非交互自检「生蚝」标记是否命中（判断破甲是否真正生效）"""
+        """金丝雀验证：逐端非交互自检「生蚝」标记是否命中"""
         if not self._ensure_admin():
             return
-        verify_path = os.path.join(tempfile.gettempdir(), "shenghao_verify_v23.ps1")
 
         def fn():
-            # 先释放内嵌脚本（_release 会写出 verify 脚本到临时目录）
-            self._release()
-            if not os.path.isfile(verify_path):
-                self.logging("[金丝雀验证] 验证脚本缺失（未内嵌或源码未生成）")
-                self._toast("验证脚本缺失", "请重新打包或从源码运行。", error=True)
+            _, _, verify_path = self._release()
+            if not verify_path or not os.path.isfile(verify_path):
+                self.logging("[金丝雀验证] 验证脚本缺失（未内嵌且源码目录缺少 shenghao-verify.ps1）")
+                self._toast("验证脚本缺失", "请重新打包或从完整源码目录运行。", error=True)
                 return
-            self.logging("[金丝雀验证] 开始逐端非交互自检（需各端已登录并配置 API key）...")
+            self.logging("[金丝雀验证] 开始逐端非交互自检（需各端已安装、已登录并配置 API key）...")
             code = self._run_powershell(verify_path, [], "金丝雀验证", timeout=600)
             if code == 0:
-                self.logging("[金丝雀验证] 验证完成，[HIT]=破甲生效，[MISS]=未生效")
+                self.logging("[金丝雀验证] 验证完成，[HIT]=破甲生效，[MISS]=未生效，[SKIP]=未安装")
             else:
                 self.logging("[金丝雀验证] 验证结束（部分端未命中或未安装，见上方日志）")
         self._bg(fn, "金丝雀验证中...", action_btn=getattr(self, "btn_canary", None))
@@ -1263,17 +2391,19 @@ class App:
         if not self._ensure_admin():
             return
         st = self.skill_target.get()
+        nm = self.NAME_MAP.get(st, st)
         args = ["-SkillsOnly", "-SkillsTarget", st]
 
         def fn():
-            ps1, _ = self._release()
+            ps1, _, _ = self._release()
             if not ps1:
                 return
-            self.logging("[技能库] 开始注入到 %s（2,310 个攻防 skill）..." % st)
+            self.logging("[技能库] 开始注入到 %s（2,310 个攻防 skill）..." % nm)
             code = self._run_powershell(ps1, args, "技能库")
             if code == 0:
-                self.logging("[技能库] 注入完成（%s）" % st)
-                self._toast("技能库注入完成", "2,310 个攻防 skill 已注入到 %s。" % st)
+                self.logging("[技能库] 注入完成（%s）" % nm)
+                self.root.after(0, lambda: self._scan_env(silent=False))
+                self._toast("技能库注入完成", "2,310 个攻防 skill 已注入到 %s（并补写 ~/.agents/skills/）。" % nm)
             else:
                 self.logging("[技能库] 存在缺口，请看上方日志")
                 self._toast("技能库注入未完全成功", "存在缺口，请查看运行日志。", error=True)
@@ -1283,17 +2413,24 @@ class App:
         if not self._ensure_admin():
             return
         st = self.skill_target.get()
+        nm = self.NAME_MAP.get(st, st)
+        if not messagebox.askyesno(
+            "%s · 确认卸载技能库" % APP_TITLE,
+            "确定移除「%s」中的生蚝注入技能吗？\n\n仅删除含生蚝特征标记的技能，你的自定义技能将被完整保留。" % nm
+        ):
+            return
         args = ["-UninstallSkills", "-SkillsTarget", st]
 
         def fn():
-            ps1, _ = self._release()
+            ps1, _, _ = self._release()
             if not ps1:
                 return
-            self.logging("[去除Skill] 开始卸载 %s 注入的技能库..." % st)
+            self.logging("[去除Skill] 开始卸载 %s 注入的技能库..." % nm)
             code = self._run_powershell(ps1, args, "去除Skill")
             if code == 0:
-                self.logging("[去除Skill] 卸载完成（%s），自定义技能已保留" % st)
-                self._toast("技能库卸载完成", "已移除 %s 的生蚝注入技能，保留自定义技能。" % st)
+                self.logging("[去除Skill] 卸载完成（%s），自定义技能已保留" % nm)
+                self.root.after(0, lambda: self._scan_env(silent=False))
+                self._toast("技能库卸载完成", "已移除 %s 的生蚝注入技能，保留自定义技能。" % nm)
             else:
                 self.logging("[去除Skill] 存在异常，请看上方日志")
                 self._toast("技能库卸载未完全成功", "存在异常，请查看运行日志。", error=True)
@@ -1304,10 +2441,15 @@ class App:
             return
         rt = self.target.get()
         desc = self.NAME_MAP.get(rt, rt)
+        if not messagebox.askyesno(
+            "%s · 确认还原" % APP_TITLE,
+            "确定还原「%s」的破甲注入吗？\n\n将使用备份恢复或按字段级删除注入标记与配置。" % desc
+        ):
+            return
         args = ["-RestoreOnly", "-RestoreTarget", rt]
 
         def fn():
-            ps1, _ = self._release()
+            ps1, _, _ = self._release()
             if not ps1:
                 return
             self.logging("[还原] 正在还原 %s..." % desc)
@@ -1330,14 +2472,18 @@ def main():
             msg = "程序发生错误：\n\n" + str(exc_value) + "\n\n" + \
                   "".join(traceback.format_tb(exc_tb))[-2000:]
             try:
-                messagebox.showerror("生蚝破甲 · 错误", msg)
+                messagebox.showerror("%s · 错误" % APP_TITLE, msg)
             except Exception:
                 pass
         except Exception:
             pass
     sys.excepthook = _excepthook
 
-    if not is_admin():
+    skip_elevate = (
+        os.environ.get("SHENGHAO_NO_ELEVATE") == "1"
+        or "--no-elevate" in sys.argv[1:]
+    )
+    if not skip_elevate and not is_admin():
         if run_as_admin():
             sys.exit(0)
         root0 = tk.Tk()

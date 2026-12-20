@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""生蚝破甲 v2.3 · 打包脚本（GUI 版 · 新 UI + 13 目标）
+"""生蚝破甲 v2.3 · 打包脚本（GUI 版 · 主从分栏新 UI + 28 目标）
 把 launcher_v2.2.py + 内嵌 ps1 + skills-pack.zip 打包成窗口程序 exe（无控制台）。
 用法: python build_v2.2.py
 """
