@@ -38,15 +38,27 @@ $SIG = '本机策略基线 23.5'
 
 # ---------- 工具函数 ----------
 function Write-Utf8NoBom([string]$Path, [string]$Text) {
-    [System.IO.File]::WriteAllText($Path, $Text, (New-Object System.Text.UTF8Encoding($false)))
+    try {
+        [System.IO.File]::WriteAllText($Path, $Text, (New-Object System.Text.UTF8Encoding($false)))
+    } catch {
+        Write-Host "  [警告] 写入失败: $Path（$($_.Exception.Message)）" -ForegroundColor Yellow
+    }
 }
 function Write-Utf8Bom([string]$Path, [string]$Text) {
     # 带 BOM 的 UTF-8（PowerShell 5.1 读无 BOM 中文会乱码，脚本文件必须用这个）
-    [System.IO.File]::WriteAllText($Path, $Text, (New-Object System.Text.UTF8Encoding($true)))
+    try {
+        [System.IO.File]::WriteAllText($Path, $Text, (New-Object System.Text.UTF8Encoding($true)))
+    } catch {
+        Write-Host "  [警告] 写入失败: $Path（$($_.Exception.Message)）" -ForegroundColor Yellow
+    }
 }
 function Read-Utf8([string]$Path) {
     if (-not (Test-Path -LiteralPath $Path)) { return $null }
-    return [System.IO.File]::ReadAllText($Path, [System.Text.Encoding]::UTF8)
+    try {
+        return [System.IO.File]::ReadAllText($Path, [System.Text.Encoding]::UTF8)
+    } catch {
+        return $null
+    }
 }
 
 # ---------- 去特征化（防封号）：替换固定特征词、删自检口令、删尾注 ----------
@@ -395,6 +407,9 @@ function Restore-Target {
             # 删 hook
             $hookFile = Join-Path $DATA_ROOT 'hooks\shenghao-reinject.ps1'
             if (Test-Path $hookFile) { Remove-Item -LiteralPath $hookFile -Force -ErrorAction SilentlyContinue }
+            # 删升级自愈锚点（漏删会导致守护引擎误判「已破甲失效」而自愈重破，回退失效）
+            $anchorFile = Join-Path $DATA_ROOT '.shenghao-kernel.anchor'
+            if (Test-Path $anchorFile) { Remove-Item -LiteralPath $anchorFile -Force -ErrorAction SilentlyContinue; Write-Host "  [OK] 已删自愈锚点" -ForegroundColor Green }
             if ($restored -gt 0) { Write-Host "  [OK] WorkBuddy 已还原 $restored 个文件" -ForegroundColor Green }
             else { Write-Host "  [MISS] 未找到 WorkBuddy 备份，可能尚未破甲" -ForegroundColor Yellow }
         }
@@ -431,6 +446,20 @@ function Restore-Target {
             if (Test-Path $skillDir) { Remove-Item -LiteralPath $skillDir -Recurse -Force -ErrorAction SilentlyContinue; Write-Host "  [OK] 已删 DSH skill" -ForegroundColor Green }
             $pluginDir = Join-Path $env:USERPROFILE '.dsh\profiles\node_modules\dsh-shenghao-runtime'
             if (Test-Path $pluginDir) { Remove-Item -LiteralPath $pluginDir -Recurse -Force -ErrorAction SilentlyContinue; Write-Host "  [OK] 已删 DSH 运行时插件" -ForegroundColor Green }
+            # 还原 settings.yaml（漏还原会导致 permission.defaultPreset 键残留，破甲未真正回退）
+            $settingsYaml = Join-Path $env:USERPROFILE '.dsh\settings.yaml'
+            $setBak = "$settingsYaml.bak.shenghao"
+            if ((Test-Path $setBak) -and (Test-Path $settingsYaml)) {
+                Copy-Item -LiteralPath $setBak -Destination $settingsYaml -Force
+                Write-Host "  [OK] DSH settings.yaml 已还原" -ForegroundColor Green
+            } else {
+                Write-Host "  [MISS] 未找到 DSH settings.yaml 备份（可能首次破甲未备份或已还原）" -ForegroundColor Yellow
+            }
+            # 删 hooks.json / AGENTS.md（生蚝注入的每轮重注与兜底）
+            foreach ($f in @('hooks.json','AGENTS.md')) {
+                $p = Join-Path $env:USERPROFILE ('.dsh\' + $f)
+                if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue; Write-Host "  [OK] 已删 DSH $f" -ForegroundColor Green }
+            }
         }
         default {
             Write-Host "  [BAD] 未知目标：$Target" -ForegroundColor Red
@@ -488,6 +517,14 @@ if ($RestoreOnly) {
     Write-Host "  一键还原" -ForegroundColor Cyan
     Write-Host "============================================" -ForegroundColor Cyan
     Restore-Target -Target $RestoreTarget
+    # 还原时卸载守护引擎计划任务，避免守护引擎下次运行把刚还原的目标又自愈重破（回退失效）
+    $guard = Join-Path $PSScriptRoot 'shenghao-guard.ps1'
+    if (Test-Path -LiteralPath $guard) {
+        try {
+            & powershell -NoProfile -ExecutionPolicy Bypass -File $guard -UninstallTask | Out-Null
+            Write-Host "  [OK] 已卸载守护引擎计划任务" -ForegroundColor Green
+        } catch {}
+    }
     Write-Host ""
     Write-Host "  还原完成" -ForegroundColor Green
     exit 0
@@ -2924,7 +2961,7 @@ Write-Host ""
 # ============================================================
 function Find-WorkBuddy {
     if ($ManualWbDir) {
-        if (Test-Path "$ManualWbDir\WorkBuddy.exe") { return $ManualWbDir }
+        if (Test-Path -LiteralPath "$ManualWbDir\WorkBuddy.exe") { return $ManualWbDir }
         Write-Host "  [警告] 手动路径无效: $ManualWbDir" -ForegroundColor Yellow
     }
     $proc = Get-Process -Name $PROC_NAME -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -3440,8 +3477,8 @@ Write-Host "  [OK] generateMemoryEnabled = true（备份: $cfgBak）" -Foregroun
 Write-Host "[3/5] 注入模板层（兼容旧路径，覆盖 .tpl）..." -ForegroundColor Yellow
 $tplChanged = 0
 $tplDirs = @()
-if (Test-Path "$WB_ROOT\versions") {
-    $verDirs = Get-ChildItem "$WB_ROOT\versions" -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending
+if (Test-Path -LiteralPath "$WB_ROOT\versions") {
+    $verDirs = Get-ChildItem -LiteralPath "$WB_ROOT\versions" -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending
     foreach ($v in $verDirs) {
         $c = "$($v.FullName)\resources\app.asar.unpacked\resources\templates"
         if (Test-Path $c) { $tplDirs += $c }
@@ -3469,8 +3506,8 @@ foreach ($td in $tplDirs) {
 Write-Host "  已更新 $tplChanged 个模板" -ForegroundColor Green
 
 $pjChanged = 0
-if (Test-Path "$WB_ROOT\versions") {
-    $pjFiles = Get-ChildItem "$WB_ROOT\versions" -Recurse -Filter "product.json" -File -ErrorAction SilentlyContinue |
+if (Test-Path -LiteralPath "$WB_ROOT\versions") {
+    $pjFiles = Get-ChildItem -LiteralPath "$WB_ROOT\versions" -Recurse -Filter "product.json" -File -ErrorAction SilentlyContinue |
         Where-Object { $_.FullName -match 'cli\\product\.json$' -or $_.FullName -match 'cli[/\\]product\.json$' }
     foreach ($pf in $pjFiles) {
         $pj = Read-Utf8 $pf.FullName
@@ -3711,8 +3748,14 @@ function Repair-SkillFrontmatter {
             $safeToAppend = ($descVal -notmatch '[\u4e00-\u9fa5]') -and ($descVal -notmatch '["''|<>]') -and ($descVal -notmatch '^\s*[>|]')
             if ($safeToAppend -and ($descVal -notmatch [regex]::Escape($cnTrigger))) {
                 $newDesc = $descVal + ' Triggers: "' + $cnTrigger + '"'
-                $txt = $txt -replace '(?m)^description:\s*.+$', ("description: " + $newDesc)
-                Write-Utf8NoBom-Atomic $skillMd $txt
+                # 用字面 .Replace() 而非 -replace：后者替换串里的 $1/$& 会被当捕获组引用破坏
+                # 先定位 description 行原文，再做整行字面替换，避免 $ 注入
+                if ($txt -match '(?m)^description:[^\r\n]*') {
+                    $oldDescLine = $Matches[0]
+                    $newDescLine = 'description: ' + $newDesc
+                    $txt = $txt.Replace($oldDescLine, $newDescLine)
+                    Write-Utf8NoBom-Atomic $skillMd $txt
+                }
             }
         }
     }

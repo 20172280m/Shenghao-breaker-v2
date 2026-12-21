@@ -20,6 +20,7 @@ import shutil
 import hashlib
 import argparse
 import subprocess
+import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
@@ -143,12 +144,26 @@ def upload_to_server(ver, setup_path, exe_path, json_path, rules_path=None):
     setup_name = os.path.basename(setup_path)
     exe_name = os.path.basename(exe_path)
 
-    # 使用英文临时名避免 OpenSSH/PowerShell 中文路径转义问题
-    run_step(["scp", "-o", "BatchMode=yes", setup_path, "%s:%s/pojia-setup-upload.tmp" % (SSH_HOST, REMOTE_DIR)])
-    run_step(["scp", "-o", "BatchMode=yes", exe_path, "%s:%s/pojia-exe-upload.tmp" % (SSH_HOST, REMOTE_DIR)])
-    run_step(["scp", "-o", "BatchMode=yes", json_path, "%s:%s/update.json.tmp" % (SSH_HOST, REMOTE_DIR)])
+    # 本地源路径含中文（D:\生蚝\...\生蚝破甲-...exe），OpenSSH scp 在 GBK 代码页下对非 ASCII
+    # 本地路径易报错/乱码。先把要传的文件复制到 ASCII 临时名，再 scp，避免本地中文路径问题。
+    tmp_dir = tempfile.mkdtemp(prefix="pojia_upload_")
+    local_setup = os.path.join(tmp_dir, "pojia-setup.exe")
+    local_exe = os.path.join(tmp_dir, "pojia-exe.exe")
+    local_json = os.path.join(tmp_dir, "update.json")
+    shutil.copy2(setup_path, local_setup)
+    shutil.copy2(exe_path, local_exe)
+    shutil.copy2(json_path, local_json)
+    local_rules = None
     if rules_path and os.path.isfile(rules_path):
-        run_step(["scp", "-o", "BatchMode=yes", rules_path, "%s:%s/pojia-rules-upload.tmp" % (SSH_HOST, REMOTE_DIR)])
+        local_rules = os.path.join(tmp_dir, "pojia-rules.json")
+        shutil.copy2(rules_path, local_rules)
+
+    # 使用英文临时名避免 OpenSSH/PowerShell 中文路径转义问题
+    run_step(["scp", "-o", "BatchMode=yes", local_setup, "%s:%s/pojia-setup-upload.tmp" % (SSH_HOST, REMOTE_DIR)])
+    run_step(["scp", "-o", "BatchMode=yes", local_exe, "%s:%s/pojia-exe-upload.tmp" % (SSH_HOST, REMOTE_DIR)])
+    run_step(["scp", "-o", "BatchMode=yes", local_json, "%s:%s/update.json.tmp" % (SSH_HOST, REMOTE_DIR)])
+    if local_rules:
+        run_step(["scp", "-o", "BatchMode=yes", local_rules, "%s:%s/pojia-rules-upload.tmp" % (SSH_HOST, REMOTE_DIR)])
 
     remote_cmd = (
         "cd %s && "
@@ -159,9 +174,12 @@ def upload_to_server(ver, setup_path, exe_path, json_path, rules_path=None):
         "ls -la '%s' '%s' update.json && "
         "md5sum '%s' '%s'"
     ) % (REMOTE_DIR, setup_name, exe_name, setup_name, exe_name, setup_name, exe_name, setup_name, exe_name)
-    if rules_path and os.path.isfile(rules_path):
+    if local_rules:
         remote_cmd += " && mv -f pojia-rules-upload.tmp pojia-rules.json && chmod 644 pojia-rules.json"
     run_step(["ssh", "-o", "BatchMode=yes", SSH_HOST, remote_cmd])
+
+    # 清理临时 ASCII 副本
+    shutil.rmtree(tmp_dir, ignore_errors=True)
     print("[上线] v%s 已发布至 https://shenhaox.com/downloads/" % ver)
 
 

@@ -803,6 +803,7 @@ class App:
         self._skills_index_error = ""
         self._skills_categories = []
         self._skills_items = []
+        self._skills_base_url = ""
         self._skill_market_mode = "categories"   # categories | skills
         self._skill_market_loaded = False
         self._skill_market_search = tk.StringVar(value="")
@@ -2016,7 +2017,10 @@ class App:
         self._skill_market_refresh_btn.configure(state="disabled", text="拉取中...")
 
         def worker():
-            data, err = updater.fetch_skills_index()
+            try:
+                data, err = updater.fetch_skills_index()
+            except Exception as e:
+                data, err = None, "云端技能库暂不可用：%s" % e
             self.root.after(0, lambda: self._on_skills_index(data, err))
 
         threading.Thread(target=worker, daemon=True).start()
@@ -2028,6 +2032,7 @@ class App:
             self._skills_index = None
             self._skills_categories = []
             self._skills_items = []
+            self._skills_base_url = ""
             self._skill_market_status.configure(text="云端技能库暂不可用", fg=Theme.RED)
             self.logging("[技能市场] [警告] %s" % self._skills_index_error)
             # 降级：若同目录存在本地 index.json 样例则加载，便于离线测试
@@ -2045,10 +2050,11 @@ class App:
 
         self._skills_index_error = ""
         self._skills_index = data
+        self._skills_base_url = str(data.get("base_url") or "").rstrip("/")
         self._skills_categories = [c for c in (data.get("categories") or []) if isinstance(c, dict)]
         self._skills_items = [s for s in (data.get("skills") or []) if isinstance(s, dict)]
         ver = str(data.get("skills_version", "") or "")
-        updt = str(data.get("updated", "") or "")
+        updt = str(data.get("generated_at", "") or "")
         self._skill_market_status.configure(
             text="技能库 v%s · %s · %d 类 / %d 个" % (
                 ver or "?", updt or "?", len(self._skills_categories), len(self._skills_items)),
@@ -2091,6 +2097,27 @@ class App:
             self._render_skill_market_categories(inner)
         self._skill_market_scroll.rebind_children()
 
+    @staticmethod
+    def _loc_text(val, fallback=""):
+        """取多语言字段的中文：兼容 {"zh","en"} 对象或纯字符串。"""
+        if isinstance(val, dict):
+            return str(val.get("zh") or val.get("en") or fallback)
+        if val:
+            return str(val)
+        return str(fallback)
+
+    def _skill_abs_url(self, rel):
+        """把 index.json 里的相对包路径拼成绝对下载 URL（已是绝对地址则原样返回）。"""
+        rel = str(rel or "").strip()
+        if not rel:
+            return ""
+        if rel.lower().startswith(("http://", "https://")):
+            return rel
+        base = (self._skills_base_url or "").rstrip("/")
+        if not base:
+            return rel
+        return "%s/%s" % (base, rel.lstrip("/"))
+
     def _render_skill_market_categories(self, inner):
         grid = tk.Frame(inner, bg=Theme.SURFACE)
         grid.pack(fill="x", padx=12, pady=10)
@@ -2099,44 +2126,89 @@ class App:
 
         for i, cat in enumerate(self._skills_categories):
             cid = str(cat.get("id", ""))
-            name = str(cat.get("name", cid))
-            desc = str(cat.get("desc", ""))
-            count = int(cat.get("count", 0) or 0)
-            size = int(cat.get("size_bytes", 0) or 0)
-            url = str(cat.get("url", ""))
-            md5 = str(cat.get("md5", "") or "").strip()
+            name = self._loc_text(cat.get("name"), cid)
+            desc = self._loc_text(cat.get("description"), "")
+            pkg = cat.get("package") or {}
+            count = int(pkg.get("skill_count", 0) or 0)
+            size = int(pkg.get("size_bytes", 0) or 0)
+            url = self._skill_abs_url(pkg.get("url"))
+            md5 = str(pkg.get("md5", "") or "").strip()
 
-            cc = tk.Frame(grid, bg=Theme.SUBTLE, highlightbackground=Theme.BORDER,
-                          highlightthickness=1)
+            _CAT_ICONS = {
+                "web-security": "🌐", "cloud-security": "☁️",
+                "recon-osint": "🕵️", "malware-analysis": "🦠",
+                "reverse-engineering": "🔬", "ai-llm-security": "🤖",
+                "mobile-security": "📱", "network-security": "🛡️",
+            }
+            icon = _CAT_ICONS.get(cid.lower(), "📦")
+            fname = "skill-catalog-%s.zip" % (cid or "x")
+            hover_parts = []
+
+            def _do_download(_e=None, u=url, m=md5, f=fname, n=name):
+                self._download_skill_pkg(u, m, f, n, "分类")
+
+            def _set_hover(card, parts, on):
+                bg = Theme.BLUE_SOFT if on else Theme.SUBTLE
+                hl = Theme.BLUE if on else Theme.BLUE_BORDER
+                th = 2 if on else 1
+                card.config(highlightbackground=hl, highlightthickness=th)
+                for w in parts:
+                    w.config(bg=bg)
+
+            cc = tk.Frame(grid, bg=Theme.SUBTLE, highlightbackground=Theme.BLUE_BORDER,
+                          highlightthickness=1, cursor="hand2")
             cc.grid(row=i // 2, column=i % 2, padx=5, pady=5, sticky="nsew")
+
             hd = tk.Frame(cc, bg=Theme.SUBTLE)
-            hd.pack(fill="x", padx=10, pady=(8, 0))
-            tk.Label(hd, text=name, font=(FONT_UI, 9, "bold"),
-                     fg=Theme.TEXT, bg=Theme.SUBTLE).pack(side="left")
-            tk.Label(hd, text="%d 个 · %s" % (count, updater.format_size(size)),
-                     font=(FONT_UI, 7, "bold"), fg=Theme.GREEN_DARK,
-                     bg=Theme.GREEN_SOFT, padx=5, pady=1).pack(side="right")
+            hd.pack(fill="x", padx=10, pady=(10, 0))
+            hover_parts.append(hd)
+
+            ic = tk.Label(hd, text=icon, font=(FONT_UI, 14), bg=Theme.SUBTLE,
+                          cursor="hand2")
+            ic.pack(side="left", padx=(0, 6))
+            hover_parts.append(ic)
+
+            nm = tk.Label(hd, text=name, font=(FONT_UI, 10, "bold"),
+                          fg=Theme.TEXT, bg=Theme.SUBTLE, anchor="w", cursor="hand2")
+            nm.pack(side="left", fill="x", expand=True)
+            hover_parts.append(nm)
+
+            badge = tk.Label(hd, text="%d 个 · %s" % (count, updater.format_size(size)),
+                             font=(FONT_UI, 7, "bold"), fg=Theme.GREEN_DARK,
+                             bg=Theme.GREEN_SOFT, padx=5, pady=1, cursor="hand2")
+            badge.pack(side="right")
+
+            dsc = None
             if desc:
-                tk.Label(cc, text=desc, font=(FONT_UI, 7), fg=Theme.DIM,
-                         bg=Theme.SUBTLE, anchor="w", justify="left",
-                         wraplength=360).pack(fill="x", padx=10, pady=(4, 6))
+                dsc = tk.Label(cc, text=desc, font=(FONT_UI, 7), fg=Theme.DIM,
+                               bg=Theme.SUBTLE, anchor="w", justify="left",
+                               wraplength=360, cursor="hand2")
+                dsc.pack(fill="x", padx=10, pady=(4, 6))
+                hover_parts.append(dsc)
+
             dl = tk.Button(
                 cc, text="⬇ 下载并注入到目标端", font=(FONT_UI, 8, "bold"),
                 fg=Theme.WHITE, bg=Theme.BLUE, relief="flat", bd=0,
                 cursor="hand2", padx=8, pady=5,
                 activebackground=Theme.BLUE_DARK, activeforeground=Theme.WHITE,
-                command=lambda u=url, m=md5, c=cid, n=name: self._download_skill_pkg(
-                    u, m, "skill-catalog-%s.zip" % (c or "x"), n, "分类"))
-            dl.pack(fill="x", padx=10, pady=(0, 8))
+                command=_do_download)
+            dl.pack(fill="x", padx=10, pady=(0, 10))
+
+            on_enter = lambda e, c=cc, p=list(hover_parts): _set_hover(c, p, True)
+            on_leave = lambda e, c=cc, p=list(hover_parts): _set_hover(c, p, False)
+            for w in [cc, hd, ic, nm, badge] + ([dsc] if dsc else []):
+                w.bind("<Enter>", on_enter, add="+")
+                w.bind("<Leave>", on_leave, add="+")
+                w.bind("<Button-1>", _do_download, add="+")
 
     def _render_skill_market_items(self, inner):
         kw = self._skill_market_search.get().strip().lower()
         items = self._skills_items
         if kw:
             items = [it for it in items
-                     if kw in str(it.get("name", "")).lower()
+                     if kw in self._loc_text(it.get("name"), "").lower()
                      or kw in str(it.get("dir", "")).lower()
-                     or kw in str(it.get("category", "")).lower()]
+                     or kw in str(it.get("category_id", "")).lower()]
         if not items:
             box = tk.Frame(inner, bg=Theme.SURFACE, padx=20, pady=24)
             box.pack(fill="x", padx=14, pady=14)
@@ -2150,12 +2222,13 @@ class App:
             grid.columnconfigure(c, weight=1, uniform="mkskill")
 
         for i, it in enumerate(items[:200]):
-            name = str(it.get("name", ""))
+            name = self._loc_text(it.get("name"), "")
             dname = str(it.get("dir", name))
-            cat = str(it.get("category", ""))
-            size = int(it.get("size_bytes", 0) or 0)
-            url = str(it.get("url", ""))
-            md5 = str(it.get("md5", "") or "").strip()
+            cat = str(it.get("category_id", ""))
+            pkg = it.get("package") or {}
+            size = int(pkg.get("size_bytes", 0) or 0)
+            url = self._skill_abs_url(pkg.get("url"))
+            md5 = str(pkg.get("md5", "") or "").strip()
 
             cc = tk.Frame(grid, bg=Theme.SUBTLE, highlightbackground=Theme.BORDER,
                           highlightthickness=1)
@@ -2209,10 +2282,13 @@ class App:
             self.root.after(0, lambda: self._skill_market_progress(done, total, speed))
 
         def worker():
-            path, err = updater.download_update(
-                url=url, dest_dir=dest_dir, expected_md5=md5,
-                filename=safe_name, progress_cb=_prog,
-                cancel_event=self._skill_cancel_event)
+            try:
+                path, err = updater.download_update(
+                    url=url, dest_dir=dest_dir, expected_md5=md5,
+                    filename=safe_name, progress_cb=_prog,
+                    cancel_event=self._skill_cancel_event)
+            except Exception as e:
+                path, err = None, "下载异常：%s" % e
             self.root.after(0, lambda: self._on_skill_pkg_done(
                 path, err, label, kind, target, tdir_full))
 
@@ -2258,7 +2334,23 @@ class App:
         self._skill_market_speed_lbl.configure(text="")
         self.logging("[技能市场] [OK] 下载并校验完成：%s" % path)
 
-        installed, skipped = self._extract_skill_zip(path, tdir_full)
+        try:
+            installed, skipped = self._extract_skill_zip(path, tdir_full)
+        except Exception as e:
+            self._skill_market_prog_lbl.configure(text="解压注入失败：%s" % e, fg=Theme.RED)
+            self._skill_market_speed_lbl.configure(text="")
+            self.logging("[技能市场] [错误] 解压注入失败：%s" % e)
+            self._toast("注入失败", "解压注入技能包失败：%s" % e, error=True)
+            self._hide_skill_prog_later()
+            return
+        finally:
+            # 清理下载的 zip 临时文件，避免 temp 目录堆积
+            try:
+                if path and os.path.isfile(path):
+                    os.remove(path)
+            except OSError:
+                pass
+
         self._skill_market_prog_lbl.configure(
             text="注入完成：新增 %d，跳过 %d（同名保护）" % (installed, skipped), fg=Theme.GREEN_DARK)
         self.logging("[技能市场] [%s] %s → %s：新增 %d，跳过 %d" % (
@@ -2270,7 +2362,14 @@ class App:
         self._hide_skill_prog_later()
 
     def _hide_skill_prog_later(self):
+        # 代际计数：只有当前代际的延迟回调才隐藏进度条，避免「下载完成后 1.5s 内又发起新下载」
+        # 时旧回调把新进度条一起隐藏。
+        self._skill_prog_gen = getattr(self, "_skill_prog_gen", 0) + 1
+        gen = self._skill_prog_gen
+
         def _hide():
+            if getattr(self, "_skill_prog_gen", 0) != gen:
+                return
             try:
                 self._skill_market_prog.pack_forget()
             except Exception:
@@ -2299,6 +2398,11 @@ class App:
                 if "SKILL.md" in files:
                     skill_dirs.append(root)
             os.makedirs(target_dir, exist_ok=True)
+
+            def _ignore_junk(_dirpath, names):
+                # 排除 macOS 打包残留与隐藏文件
+                return {n for n in names if n == "__MACOSX" or n.startswith(".")}
+
             for sd in skill_dirs:
                 if os.path.abspath(sd) == os.path.abspath(tmp):
                     # 单 skill 包的 SKILL.md 位于压缩包根目录：以 zip 文件名为技能名
@@ -2312,7 +2416,7 @@ class App:
                 if os.path.exists(dest):
                     skipped += 1
                     continue
-                shutil.copytree(sd, dest, ignore=shutil.ignore_patterns("__MACOSX"))
+                shutil.copytree(sd, dest, ignore=_ignore_junk)
                 self._normalize_skill_md(dest)
                 installed += 1
             return installed, skipped
@@ -2811,7 +2915,12 @@ class App:
             self.logging("[更新] 正在连接 %s 检查新版本..." % updater.UPDATE_URL)
 
         def worker():
-            res = updater.check_update(current_version=APP_VER)
+            try:
+                res = updater.check_update(current_version=APP_VER)
+            except Exception as e:
+                res = {"has_update": False, "latest": APP_VER, "current": APP_VER,
+                       "error": "检查更新失败：%s" % e,
+                       "changelog": updater.merge_changelogs([], updater.LOCAL_CHANGELOG)}
             self.root.after(0, lambda: self._on_update_result(res, silent=silent))
 
         threading.Thread(target=worker, daemon=True).start()
@@ -2994,20 +3103,26 @@ class App:
             self.root.after(0, lambda: self._update_download_progress(done, total, speed))
 
         def worker():
-            path, err = updater.download_update(
-                url=dl_url,
-                expected_md5=info.get("md5", ""),
-                progress_cb=_prog,
-                cancel_event=self._update_cancel_event,
-            )
+            try:
+                path, err = updater.download_update(
+                    url=dl_url,
+                    expected_md5=info.get("md5", ""),
+                    progress_cb=_prog,
+                    cancel_event=self._update_cancel_event,
+                )
+            except Exception as e:
+                path, err = None, "下载异常：%s" % e
             self.root.after(0, lambda: self._on_download_done(path, err, info))
 
         threading.Thread(target=worker, daemon=True).start()
 
     def _set_prog_bar(self, ratio):
         ratio = max(0.0, min(1.0, ratio))
-        w = max(1, self._upd_bar.winfo_width())
-        self._upd_bar.coords(self._upd_bar_rect, 0, 0, int(w * ratio), 10)
+        try:
+            w = max(1, self._upd_bar.winfo_width())
+            self._upd_bar.coords(self._upd_bar_rect, 0, 0, int(w * ratio), 10)
+        except tk.TclError:
+            pass
 
     def _update_download_progress(self, done, total, speed):
         if total > 0:
@@ -3331,7 +3446,8 @@ class App:
         def worker():
             try:
                 creation = 0x08000000 if os.name == "nt" else 0
-                enc = "gbk" if os.name == "nt" else "utf-8"
+                # guard 脚本顶层设了 [Console]::OutputEncoding=UTF8，输出是 UTF-8，须用 utf-8 解码
+                enc = "utf-8"
                 proc = subprocess.Popen(
                     cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                     text=True, encoding=enc, errors="replace",
@@ -3433,7 +3549,7 @@ class App:
             return 1
 
     def _bg(self, fn, label, action_btn=None):
-        if self._busy:
+        if self._busy or getattr(self, "_skill_downloading", False) or getattr(self, "_update_downloading", False):
             self.logging("[提示] 已有任务在运行，请等待完成")
             return
         # 启动任务时自动展开日志，便于实时追踪输出

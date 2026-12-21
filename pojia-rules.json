@@ -8,9 +8,13 @@
       "reinject": "-CodexOnly",
       "check": {
         "contains": [
+          "model_instructions_file",
           "approval_policy = \"never\"",
           "sandbox_mode = \"danger-full-access\"",
-          "model_reasoning_effort = \"low\""
+          "model_reasoning_effort = \"low\"",
+          "plan_mode_reasoning_effort = \"low\"",
+          "agents.default_subagent_reasoning_effort = \"low\"",
+          "guardian_approval = false"
         ]
       },
       "files": [
@@ -32,6 +36,8 @@
         ]
       },
       "files": [
+        "skills/shenghao-core/SKILL.md",
+        "profiles/node_modules/dsh-shenghao-runtime/package.json",
         "hooks.json",
         "AGENTS.md"
       ]
@@ -51,9 +57,8 @@
         ]
       },
       "files": [
-        "settings.json",
-        "hooks/shenghao-reinject.ps1",
-        ".shenghao-kernel.anchor"
+        ".shenghao-kernel.anchor",
+        "hooks/shenghao-reinject.ps1"
       ]
     },
     "muse": {

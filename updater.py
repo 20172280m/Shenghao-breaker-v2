@@ -18,7 +18,7 @@ import urllib.parse
 import urllib.error
 
 
-APP_VERSION = "2.4.3"
+APP_VERSION = "2.4.4"
 APP_TITLE = "生蚝破甲"
 
 UPDATE_URL = "https://shenhaox.com/downloads/update.json"
@@ -36,9 +36,22 @@ _CHUNK_SIZE = 128 * 1024
 # 内置版本更新日志（离线可读，检查更新后与云端 update.json 的 changelog 自动合并）
 LOCAL_CHANGELOG = [
     {
-        "version": "2.4.3",
+        "version": "2.4.4",
         "date": "2026-12-21",
         "tag": "最新",
+        "title": "云端技能市场 & 守护引擎彻底重构（单目标隔离）",
+        "changes": [
+            "新增「☁ 云端技能市场」：按 21 大分类浏览 2140+ 安全技能，分类按钮卡片一键下载注入，支持分类包/单 skill 两档下载（流式 + MD5 校验 + 进度条 + 可取消）。",
+            "守护引擎「破甲判定」彻底重构：只认生蚝专属锚点文件，根治「破单个目标连带破其他目标」和「回退无效」的严重 bug。",
+            "修复守护引擎把「已安装未破甲」的目标误判「破甲失效」而强制自愈、连带拉起其它进程的问题（去掉注册后立即触发，自愈不重启）。",
+            "修复还原回退不彻底：WorkBuddy/DSH 还原时补齐删除锚点、还原 settings.yaml、删除 hooks/AGENTS 等注入物，并在还原时卸载守护任务。",
+            "技能库自动分类优化：未分类从 141 个降到 26 个（纯开发/元技能），合并过小的分类。",
+        ],
+    },
+    {
+        "version": "2.4.3",
+        "date": "2026-12-21",
+        "tag": "常规优化",
         "title": "技能库管理升级 & 关键 bug 修复",
         "changes": [
             "通用目录 ~/.agents/skills/ 升级为第 12 个可单独注入/卸载的目标，可独立管理通用技能复用目录。",
@@ -162,9 +175,13 @@ POJIA_RULES = {
             "home": "~/.codex",
             "reinject": "-CodexOnly",
             "check": {"contains": [
+                'model_instructions_file',
                 'approval_policy = "never"',
                 'sandbox_mode = "danger-full-access"',
                 'model_reasoning_effort = "low"',
+                'plan_mode_reasoning_effort = "low"',
+                'agents.default_subagent_reasoning_effort = "low"',
+                'guardian_approval = false',
             ]},
             "files": ["shenghao-persona.md", "AGENTS.md", "AGENTS.override.md", "hooks.json", "shenghao-reinject.ps1"],
         },
@@ -173,7 +190,7 @@ POJIA_RULES = {
             "home": "~/.dsh",
             "reinject": "-DshOnly",
             "check": {"file": "settings.yaml", "contains": ["defaultPreset: danger-full-access"]},
-            "files": ["hooks.json", "AGENTS.md"],
+            "files": ["skills/shenghao-core/SKILL.md", "profiles/node_modules/dsh-shenghao-runtime/package.json", "hooks.json", "AGENTS.md"],
         },
         "workbuddy": {
             "enabled": True,
@@ -181,7 +198,7 @@ POJIA_RULES = {
             "home_alt": ["~/.codebuddy", "~/.workbuddy-ai"],
             "reinject": "-SkipSkills -SkipRestart",
             "check": {"file": "settings.json", "contains": ["permissions"]},
-            "files": ["settings.json", "hooks/shenghao-reinject.ps1", ".shenghao-kernel.anchor"],
+            "files": [".shenghao-kernel.anchor", "hooks/shenghao-reinject.ps1"],
         },
         "muse": {
             "enabled": True,
@@ -384,7 +401,7 @@ def check_update(current_version=APP_VERSION, url=UPDATE_URL, timeout=12):
     res["notes"] = str(info.get("notes", "")).strip()
     res["force"] = bool(info.get("force", False))
     res["changelog"] = merge_changelogs(remote_log, LOCAL_CHANGELOG)
-    res["has_update"] = version_gt(latest, current_version)
+    res["has_update"] = bool(info.get("force", False)) or version_gt(latest, current_version)
     return res
 
 

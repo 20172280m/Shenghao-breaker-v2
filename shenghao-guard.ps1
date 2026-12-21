@@ -57,15 +57,15 @@ $FALLBACK_RULES = @'
       "home": "~/.dsh",
       "reinject": "-DshOnly",
       "check": { "file": "settings.yaml", "contains": ["defaultPreset: danger-full-access"] },
-      "files": ["hooks.json", "AGENTS.md"]
+      "files": ["skills/shenghao-core/SKILL.md", "profiles/node_modules/dsh-shenghao-runtime/package.json", "hooks.json", "AGENTS.md"]
     },
     "workbuddy": {
       "enabled": true,
       "home": "~/.workbuddy",
       "home_alt": ["~/.codebuddy", "~/.workbuddy-ai"],
-      "reinject": "-AllOnly",
+      "reinject": "-SkipSkills -SkipRestart",
       "check": { "file": "settings.json", "contains": ["permissions"] },
-      "files": ["settings.json", "hooks/shenghao-reinject.ps1", ".shenghao-kernel.anchor"]
+      "files": [".shenghao-kernel.anchor", "hooks/shenghao-reinject.ps1"]
     },
     "muse": {
       "enabled": true,
@@ -175,22 +175,35 @@ function Test-TargetHealth {
     # 2. 文件检测
     $filesOk = $true
     $missFile = ''
+    $anyFileExists = $false
     if ($T.files) {
         foreach ($f in $T.files) {
-            if (Test-Path -LiteralPath (Join-Path $targetHome $f)) { continue }
+            if (Test-Path -LiteralPath (Join-Path $targetHome $f)) { $anyFileExists = $true; continue }
             $filesOk = $false
             $missFile = $f
             break
         }
     }
 
+    # 是否「已破甲过」：只认「生蚝专属锚点文件」（文件名含 shenghao 或 .anchor）。
+    # 不能用 files 里任一文件存在来判定——那会把目标原生文件（settings.json/AGENTS.md/hooks.json）
+    # 误当破甲证据，导致「未破甲目标」被误判「已破甲失效」而强制自愈（连带破其他目标）。
+    $poJia = $false
+    if ($T.files) {
+        foreach ($f in $T.files) {
+            if ($f -match 'shenghao|\.anchor') {
+                if (Test-Path -LiteralPath (Join-Path $targetHome $f)) { $poJia = $true; break }
+            }
+        }
+    }
+
     if ($keysOk -and $filesOk) {
-        return @{ Installed = $true; Healthy = $true; Reason = '完好' }
+        return @{ Installed = $true; Healthy = $true; PoJia = $poJia; Reason = '完好' }
     }
     $reason = @()
     if (-not $keysOk) { $reason += "键失效($missKey)" }
     if (-not $filesOk) { $reason += "文件缺失($missFile)" }
-    return @{ Installed = $true; Healthy = $false; Reason = ($reason -join '; ') }
+    return @{ Installed = $true; Healthy = $false; PoJia = $poJia; Reason = ($reason -join '; ') }
 }
 
 function Invoke-Reinject {
@@ -207,6 +220,8 @@ function Invoke-Reinject {
     if ($reinject) {
         foreach ($pt in ($reinject -split ' ')) { if ($pt) { $argList += $pt } }
     }
+    # 自愈重注不连带重启目标进程（静默补齐配置即可，避免破甲某目标时误拉起其它目标）
+    if ($argList -notcontains '-SkipRestart') { $argList += '-SkipRestart' }
     try {
         $out = & powershell @argList 2>&1 | Out-String
         Write-Host "  [OK] $Name 自愈重注已执行" -ForegroundColor Green
@@ -231,9 +246,10 @@ function Install-GuardTask {
         $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ("-NoProfile -ExecutionPolicy Bypass -File `"{0}`" -Target all -Once" -f $persistGuard)
         $tLogon  = New-ScheduledTaskTrigger -AtLogOn
         $tDaily  = New-ScheduledTaskTrigger -Daily -At 9am
-        $tRepeat = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(2) -RepetitionInterval (New-TimeSpan -Hours 6)
-        Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $tLogon,$tDaily,$tRepeat -Description '生蚝破甲守护引擎：客户端升级后自动自愈' -Force | Out-Null
-        Write-Host "  [OK] 守护计划任务已注册：$TaskName（开机自启 + 每日09:00 + 每6小时）" -ForegroundColor Green
+        # 去掉「注册后 2 分钟立即触发」：避免每次破甲后马上对全目标扫一遍（正是「破WorkBuddy打开DSH」的导火索）。
+        # 守护节奏收敛为「开机 + 每日 09:00」，配合「未破甲 SKIP + 自愈不重启」双保险，不再跨目标误拉起进程。
+        Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $tLogon,$tDaily -Description '生蚝破甲守护引擎：客户端升级后自动自愈' -Force | Out-Null
+        Write-Host "  [OK] 守护计划任务已注册：$TaskName（开机自启 + 每日09:00）" -ForegroundColor Green
         Write-GuardLog 'OK' 'guard' '计划任务已注册'
         return $true
     } catch {
@@ -282,6 +298,14 @@ function Run-GuardPass {
             Write-GuardLog 'OK' $name '完好'
             $summary.OK++
         } else {
+            # 从未破甲过（无任何生蚝注入文件）→ 不是「失效」，是「根本没破甲」，跳过不自愈。
+            # 避免破甲单个目标后，守护引擎把「已安装但未破甲」的其它目标强制自愈并连带拉起进程。
+            if (-not $h.PoJia) {
+                Write-Host "  [SKIP] $name 已安装但未破甲（无注入锚点），跳过自愈" -ForegroundColor Yellow
+                Write-GuardLog 'SKIP' $name '已安装但未破甲，跳过自愈'
+                $summary.SKIP++
+                continue
+            }
             Write-Host "  [BAD] $name 破甲失效（$($h.Reason)）" -ForegroundColor Red
             Write-GuardLog 'BAD' $name $h.Reason
             $ok = Invoke-Reinject -Name $name -T $T

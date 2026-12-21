@@ -47,9 +47,12 @@ function Write-Utf8NoBom([string]$Path, [string]$Text) {
 }
 
 function Find-Python {
+    # -CommandType Application 排除 WindowsApps 的 python 存根（App execution alias，运行即弹商店）
     foreach ($c in @('python', 'py')) {
-        $p = Get-Command $c -ErrorAction SilentlyContinue
-        if ($p) { return $p.Source }
+        $p = Get-Command $c -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($p -and $p.Source -and (Test-Path -LiteralPath $p.Source -PathType Leaf)) {
+            return $p.Source
+        }
     }
     return $null
 }
@@ -175,7 +178,13 @@ with zipfile.ZipFile(ZIP) as z:
                 member = z.getinfo(n)
                 if member.is_dir():
                     continue
-                target = os.path.join(DST, n[len("skills/"):])
+                # 防 zip-slip：相对路径必须落在 skills 目录内，含 .. 或绝对路径一律拒绝
+                rel = n[len("skills/"):]
+                norm = os.path.normpath(rel)
+                if norm.startswith('..') or os.path.isabs(norm):
+                    print("SKIP_MALICIOUS=%s" % n)
+                    continue
+                target = os.path.join(DST, norm)
                 os.makedirs(os.path.dirname(target), exist_ok=True)
                 with z.open(member) as src, open(target, 'wb') as dst:
                     shutil.copyfileobj(src, dst)
@@ -192,9 +201,17 @@ Write-Host ""
 Write-Host "[安装] 解压并植入技能库（跳过被剔除目录）..." -ForegroundColor Yellow
 $output = & $python $pyScript 2>&1
 $output | ForEach-Object { Write-Host "  $_" }
+$pyExit = $LASTEXITCODE
 
 # 清理临时脚本
 Remove-Item -LiteralPath $pyScript -Force -ErrorAction SilentlyContinue
+
+# 检查 Python 退出码：zip 损坏/路径异常/权限不足时非零退出，不能继续报「安装完成」
+if ($pyExit -ne 0) {
+    Write-Host ""
+    Write-Host "  [错误] 技能库安装失败（Python 退出码 $pyExit），请检查上方输出。" -ForegroundColor Red
+    exit 3
+}
 
 # ---------- 结果汇总 ----------
 $dirs = Get-ChildItem $SKILLS_DIR -Directory -ErrorAction SilentlyContinue |
