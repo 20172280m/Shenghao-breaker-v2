@@ -25,3 +25,12 @@ dist/
 
 # 本地发版手册（不上传）
 线上发版与更新操作手册.md
+
+# skill 云化工程（暂缓，大目录 + 可能含安全样本，不进 git）
+fetch-tmp/
+skills-fetched/
+skills-new/
+skills-cloud-dist/
+skill-scout-result.md
+skills-cloud-design.md
+build_skills_cloud.py

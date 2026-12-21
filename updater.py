@@ -18,12 +18,17 @@ import urllib.parse
 import urllib.error
 
 
-APP_VERSION = "2.4.2"
+APP_VERSION = "2.4.3"
 APP_TITLE = "生蚝破甲"
 
 UPDATE_URL = "https://shenhaox.com/downloads/update.json"
 RULES_URL = "https://shenhaox.com/downloads/pojia-rules.json"
 DOWNLOAD_PAGE_URL = "https://shenhaox.com/pojia/"
+
+# 云端技能库市场（按需下载：分类包 + 单 skill 两档）
+SKILLS_INDEX_URL = "https://shenhaox.com/skills/index.json"
+SKILLS_CATALOG_BASE = "https://shenhaox.com/skills/catalog"
+SKILLS_SINGLE_BASE = "https://shenhaox.com/skills/single"
 
 _DEFAULT_TIMEOUT = 15
 _CHUNK_SIZE = 128 * 1024
@@ -31,9 +36,25 @@ _CHUNK_SIZE = 128 * 1024
 # 内置版本更新日志（离线可读，检查更新后与云端 update.json 的 changelog 自动合并）
 LOCAL_CHANGELOG = [
     {
-        "version": "2.4.2",
+        "version": "2.4.3",
         "date": "2026-12-21",
         "tag": "最新",
+        "title": "技能库管理升级 & 关键 bug 修复",
+        "changes": [
+            "通用目录 ~/.agents/skills/ 升级为第 12 个可单独注入/卸载的目标，可独立管理通用技能复用目录。",
+            "新增「🛡 一键全部注入」按钮，可依次把 2,310 技能注入全部 11 端独立目录 + 通用目录。",
+            "修复技能库注入时含中文/特殊字符目录名导致的 Copy-Item 复制失败（Move 重载报错），改用 robocopy 提升全量注入成功率。",
+            "修复守护引擎变量名 $home 撞 PowerShell 内置只读变量 $HOME，导致误判 codex/dsh/workbuddy「破甲失效」反复自愈的严重 bug。",
+            "修复 Codex config.toml 缺失时注入被跳过、守护引擎每 6 小时死循环自愈的问题（缺失时自动创建最小 config.toml）。",
+            "修复分解重组组装器参数名 $Input 撞自动变量 $input 导致参数恒为空的问题。",
+            "修复 config.toml 注入时 approval_policy/sandbox_mode 只删 never 值、用户自有值残留导致 TOML 重复键解析失败的问题。",
+            "守护自愈改为重注后复查健康、workbuddy 轻量重注（不再全量重跑技能库与重启全部应用）。",
+        ],
+    },
+    {
+        "version": "2.4.2",
+        "date": "2026-12-21",
+        "tag": "常规优化",
         "title": "去特征化防封（-Stealth）与注入前进程清理（-KillApp）",
         "changes": [
             "新增 -Stealth 去特征化开关：注入时替换「生蚝/牡蛎/破甲」等特征词为中性代号，删除固定自检口令表与尾注，降低服务端内容分类器的指纹命中，缓解封号风险。",
@@ -158,7 +179,7 @@ POJIA_RULES = {
             "enabled": True,
             "home": "~/.workbuddy",
             "home_alt": ["~/.codebuddy", "~/.workbuddy-ai"],
-            "reinject": "-AllOnly",
+            "reinject": "-SkipSkills -SkipRestart",
             "check": {"file": "settings.json", "contains": ["permissions"]},
             "files": ["settings.json", "hooks/shenghao-reinject.ps1", ".shenghao-kernel.anchor"],
         },
@@ -275,6 +296,14 @@ def fetch_rules(url=RULES_URL, timeout=15):
         return _fetch_json(url, timeout=timeout), ""
     except Exception as e:
         return None, "拉取规则失败：%s" % e
+
+
+def fetch_skills_index(url=SKILLS_INDEX_URL, timeout=15):
+    """拉取云端技能库总索引（index.json），返回 (index_dict, error_msg)"""
+    try:
+        return _fetch_json(url, timeout=timeout), ""
+    except Exception as e:
+        return None, "云端技能库暂不可用：%s" % e
 
 
 def _fetch_json(url, timeout=_DEFAULT_TIMEOUT):

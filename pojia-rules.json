@@ -43,7 +43,7 @@
         "~/.codebuddy",
         "~/.workbuddy-ai"
       ],
-      "reinject": "-AllOnly",
+      "reinject": "-SkipSkills -SkipRestart",
       "check": {
         "file": "settings.json",
         "contains": [

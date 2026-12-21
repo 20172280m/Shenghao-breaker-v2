@@ -131,21 +131,21 @@ function Get-Rules {
 
 function Resolve-TargetHome {
     param($T)
-    $home = Expand-HomePath $T.home
-    if ($home -and (Test-Path -LiteralPath $home)) { return $home }
+    $targetHome = Expand-HomePath $T.home
+    if ($targetHome -and (Test-Path -LiteralPath $targetHome)) { return $targetHome }
     if ($T.home_alt) {
         foreach ($alt in $T.home_alt) {
             $h = Expand-HomePath $alt
             if ($h -and (Test-Path -LiteralPath $h)) { return $h }
         }
     }
-    return $home  # 返回首选（即使不存在），供上层判断是否未安装
+    return $targetHome  # 返回首选（即使不存在），供上层判断是否未安装
 }
 
 function Test-TargetHealth {
     param($T, [string]$Name)
-    $home = Resolve-TargetHome $T
-    if (-not $home -or -not (Test-Path -LiteralPath $home)) {
+    $targetHome = Resolve-TargetHome $T
+    if (-not $targetHome -or -not (Test-Path -LiteralPath $targetHome)) {
         return @{ Installed = $false; Healthy = $false; Reason = '未安装（目录不存在）' }
     }
 
@@ -155,11 +155,11 @@ function Test-TargetHealth {
     if ($T.check -and $T.check.contains) {
         $content = ''
         if ($T.check.file) {
-            $cf = Join-Path $home $T.check.file
+            $cf = Join-Path $targetHome $T.check.file
             if (Test-Path -LiteralPath $cf) { $content = [System.IO.File]::ReadAllText($cf, [System.Text.Encoding]::UTF8) }
         } else {
             foreach ($ext in @('*.toml','*.json','*.yaml','*.yml','*.jsonc')) {
-                Get-ChildItem -LiteralPath $home -Filter $ext -File -ErrorAction SilentlyContinue | ForEach-Object {
+                Get-ChildItem -LiteralPath $targetHome -Filter $ext -File -ErrorAction SilentlyContinue | ForEach-Object {
                     $content += [System.IO.File]::ReadAllText($_.FullName, [System.Text.Encoding]::UTF8)
                 }
             }
@@ -177,7 +177,7 @@ function Test-TargetHealth {
     $missFile = ''
     if ($T.files) {
         foreach ($f in $T.files) {
-            if (Test-Path -LiteralPath (Join-Path $home $f)) { continue }
+            if (Test-Path -LiteralPath (Join-Path $targetHome $f)) { continue }
             $filesOk = $false
             $missFile = $f
             break
@@ -284,8 +284,18 @@ function Run-GuardPass {
         } else {
             Write-Host "  [BAD] $name 破甲失效（$($h.Reason)）" -ForegroundColor Red
             Write-GuardLog 'BAD' $name $h.Reason
-            Invoke-Reinject -Name $name -T $T | Out-Null
-            $summary.BAD++
+            $ok = Invoke-Reinject -Name $name -T $T
+            # P2 修复：重注后重测一次健康，失败仍记 BAD，避免假「已自愈」掩盖持续失效
+            $h2 = Test-TargetHealth -T $T -Name $name
+            if ($ok -and $h2.Healthy) {
+                Write-Host "  [OK] $name 自愈后复查通过" -ForegroundColor Green
+                Write-GuardLog 'OK' $name '自愈重注后复查通过'
+                $summary.OK++
+            } else {
+                Write-Host "  [BAD] $name 自愈后复查仍失效（$($h2.Reason)）" -ForegroundColor Red
+                Write-GuardLog 'BAD' $name ("自愈后复查仍失效：" + $h2.Reason)
+                $summary.BAD++
+            }
         }
     }
 

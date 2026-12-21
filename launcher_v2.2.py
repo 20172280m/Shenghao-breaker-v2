@@ -15,6 +15,10 @@ import subprocess
 import threading
 import base64
 import webbrowser
+import json
+import re
+import shutil
+import zipfile
 
 import updater
 
@@ -496,6 +500,7 @@ SKILL_TARGETS_DATA = [
     ("CodeBuddy", "codebuddy", "#0EA5E9", "~/.codebuddy/skills"),
     ("ZCode", "zcode", "#6366F1", "~/.zcode/skills"),
     ("Kimi", "kimi", "#16A34A", "~/.kimi-code/skills"),
+    ("通用目录", "agents", "#64748B", "~/.agents/skills"),
 ]
 
 # 4 篇置顶通识手册（与 28 端独立手册共同组成完整说明书）
@@ -543,11 +548,12 @@ GENERAL_MANUALS = {
     ),
     "_skills": (
         "技能库管理与跨端复用指南",
-        "2,310 个攻防 Skill · 11 端独立目录 + 1 个通用目录",
+        "2,310 个攻防 Skill · 11 端独立目录 + 1 个通用目录（均可单独注入）",
         "【核心能力】\n"
         "• 内置 2,310 个安全攻防 Skill（随 exe 离线打包，无需联网秒速解压）。\n"
         "• 支持 11 端独立目录注入：WorkBuddy / Codex / DSH / Claude / Cursor / Antigravity / OpenCode / Trae / CodeBuddy / ZCode / Kimi。\n"
-        "• 自动补写通用目录 `~/.agents/skills/`：供 Codex / Cursor / Gemini CLI / OpenCode / Kimi / DSH 等 10+ 客户端零拷贝跨端复用。\n\n"
+        "• 通用目录 `~/.agents/skills/` 现在也可单独选择注入（第 12 个目标），供 Codex / Cursor / Gemini CLI / OpenCode / Kimi / DSH 等 10+ 客户端零拷贝跨端复用。\n"
+        "• 新增「🛡 一键全部注入」：依次把技能库注入全部 11 端独立目录 + 通用目录。\n\n"
         "【注入时的自动规范化】\n"
         "• name 规范化：自动把 SKILL.md 的 `name` 字段修复为合法 kebab-case，避免 Copilot / Cline / Kiro / Qwen 静默加载失败。\n"
         "• 中文触发词双语化：自动为 description 追加中文触发词，提升中文指令命中率。\n"
@@ -743,6 +749,7 @@ class App:
             (n, k, c) for (n, k, c, _) in SKILL_TARGETS_DATA
         ]
         self.SKILL_DIR_MAP = {k: d for (_, k, _, d) in SKILL_TARGETS_DATA}
+        self.SKILL_NAME_MAP = {k: n for (n, k, _, _) in SKILL_TARGETS_DATA}
         self.SKILL_SET = set(self.SKILL_DIR_MAP.keys())
 
         # 构建完整说明书字典：4 篇通识 + 28 端独立说明书
@@ -790,6 +797,18 @@ class App:
         self._filter_btns = {}
         self._skill_cards = {}
         self._help_nav_btns = {}
+
+        # 云端技能市场状态
+        self._skills_index = None
+        self._skills_index_error = ""
+        self._skills_categories = []
+        self._skills_items = []
+        self._skill_market_mode = "categories"   # categories | skills
+        self._skill_market_loaded = False
+        self._skill_market_search = tk.StringVar(value="")
+        self._skill_market_search.trace_add("write", lambda *_: self._render_skill_market())
+        self._skill_downloading = False
+        self._skill_cancel_event = None
         self._claude_mode_cards = {}
         self._codex_model_cards = {}
 
@@ -1014,7 +1033,7 @@ class App:
 
         nav_items = [
             ("pojia", "⚡", "一键破甲", "28"),
-            ("skill", "🛡", "技能库管理", "11+1"),
+            ("skill", "🛡", "技能库管理", "12"),
             ("help", "📖", "使用说明书", "全集"),
             ("update", "↻", "更新与日志", "v" + APP_VER),
             ("about", "ℹ", "关于软件", ""),
@@ -1688,6 +1707,14 @@ class App:
 
         btn_row = tk.Frame(foot, bg=Theme.SURFACE)
         btn_row.pack(fill="x")
+        self.btn_skill_all = tk.Button(
+            btn_row, text="🛡 一键全部注入（11 端 + 通用目录）",
+            font=(FONT_UI, 10, "bold"), command=self.run_skill_all,
+            bg=Theme.BLUE, fg=Theme.WHITE,
+            activebackground=Theme.BLUE, activeforeground=Theme.WHITE,
+            relief="flat", bd=0, cursor="hand2", pady=10, padx=14
+        )
+        self.btn_skill_all.pack(side="left", padx=(0, 8))
         self.btn_skill = tk.Button(
             btn_row, text="🛡 一键注入 2,310 个技能到 WorkBuddy",
             font=(FONT_UI, 10, "bold"), command=self.run_skill,
@@ -1721,7 +1748,7 @@ class App:
         stat_items = [
             ("2,310", "内置攻防 Skill", "离线打包秒速解压", Theme.GREEN),
             ("11 端", "独立 skills 目录", "可分别注入与卸载", Theme.BLUE),
-            ("+1", "通用复用目录", "~/.agents/skills/", Theme.CYAN_TEXT),
+            ("+1", "通用复用目录", "可单独注入 ~/.agents/skills/", Theme.CYAN_TEXT),
             ("无损", "同名保护机制", "仅删生蚝标记技能", Theme.ORANGE),
         ]
         for i, (num, title, desc, color) in enumerate(stat_items):
@@ -1732,10 +1759,33 @@ class App:
             tk.Label(sc, text=title, font=(FONT_UI, 8, "bold"), fg=Theme.TEXT, bg=Theme.SURFACE).pack(anchor="w")
             tk.Label(sc, text=desc, font=(FONT_UI, 7), fg=Theme.DIM, bg=Theme.SURFACE).pack(anchor="w")
 
-        # 中间 11 端目标网格卡
-        card = tk.Frame(page, bg=Theme.SURFACE, highlightbackground=Theme.BORDER,
+        # 视图切换：本地全量注入 / 云端技能市场
+        toggle = tk.Frame(page, bg=Theme.BG)
+        toggle.pack(fill="x", padx=14, pady=(0, 8))
+        self._skill_view_toggle_btns = {}
+        for key, text in (
+            ("local", "🛡 本地全量注入（内置 2,310 技能）"),
+            ("cloud", "☁ 云端技能市场（按需下载）"),
+        ):
+            b = tk.Button(
+                toggle, text=text, font=(FONT_UI, 9, "bold"),
+                fg=Theme.MUTED, bg=Theme.TILE, relief="flat", bd=0,
+                cursor="hand2", padx=12, pady=6,
+                activebackground=Theme.TILE_HOVER, activeforeground=Theme.TEXT,
+                command=lambda k=key: self._switch_skill_view(k)
+            )
+            b.pack(side="left", padx=(0, 8))
+            self._skill_view_toggle_btns[key] = b
+
+        # 内容宿主：本地注入视图与云端市场视图二选一展示
+        self._skill_view_host = tk.Frame(page, bg=Theme.BG)
+        self._skill_view_host.pack(fill="both", expand=True, padx=14, pady=(0, 8))
+
+        # 本地全量注入视图（中间 11 端目标网格卡）
+        self._skill_local_view = tk.Frame(self._skill_view_host, bg=Theme.BG)
+        card = tk.Frame(self._skill_local_view, bg=Theme.SURFACE, highlightbackground=Theme.BORDER,
                         highlightthickness=1)
-        card.pack(fill="both", expand=True, padx=14, pady=(0, 8))
+        card.pack(fill="both", expand=True)
 
         chead = tk.Frame(card, bg=Theme.SURFACE)
         chead.pack(fill="x", padx=14, pady=(10, 6))
@@ -1752,9 +1802,13 @@ class App:
         self._skill_scroll = ScrollCanvas(card, bg=Theme.SURFACE)
         self._skill_scroll.pack(fill="both", expand=True)
 
+        # 云端技能市场视图
+        self._build_skill_market()
+
         self.skill_target.trace_add("write", lambda *_: self._sync_skill_selection())
         self._render_skill_cards()
         self._sync_skill_selection()
+        self._switch_skill_view("local")
         return page
 
     def _render_skill_cards(self):
@@ -1825,10 +1879,471 @@ class App:
                 nl.configure(bg=bg, fg=Theme.TEXT)
                 pl.configure(bg=bg, fg=Theme.DIM)
 
+        if hasattr(self, "_skill_market_target_lbl"):
+            self._skill_market_target_lbl.configure(text=self.SKILL_NAME_MAP.get(cur, cur))
+
         if not self._busy and hasattr(self, "btn_skill"):
-            nm = self.NAME_MAP.get(cur, cur)
+            nm = self.SKILL_NAME_MAP.get(cur, cur)
             self.btn_skill.configure(text="🛡 一键注入 2,310 个技能到 %s" % nm)
             self.btn_unskill.configure(text="🗑 一键去除 %s 的生蚝技能（保留自定义）" % nm)
+
+    # ── 云端技能市场：视图切换 / 构建 / 拉取 / 下载 / 解压注入 ──
+    def _switch_skill_view(self, key):
+        for k, b in self._skill_view_toggle_btns.items():
+            if k == key:
+                b.configure(bg=Theme.BLUE, fg=Theme.WHITE)
+            else:
+                b.configure(bg=Theme.TILE, fg=Theme.MUTED)
+        if key == "cloud":
+            self._skill_local_view.pack_forget()
+            self._skill_market_view.pack(fill="both", expand=True)
+            if not self._skill_market_loaded:
+                self._fetch_skills_index()
+        else:
+            self._skill_market_view.pack_forget()
+            self._skill_local_view.pack(fill="both", expand=True)
+
+    def _switch_skill_market_mode(self, mode):
+        self._skill_market_mode = mode
+        for m, b in (
+            ("categories", self._skill_market_cat_btn),
+            ("skills", self._skill_market_skill_btn),
+        ):
+            if m == mode:
+                b.configure(bg=Theme.BLUE, fg=Theme.WHITE)
+            else:
+                b.configure(bg=Theme.TILE, fg=Theme.MUTED)
+        self._render_skill_market()
+
+    def _build_skill_market(self):
+        mv = tk.Frame(self._skill_view_host, bg=Theme.BG)
+        self._skill_market_view = mv
+
+        card = tk.Frame(mv, bg=Theme.SURFACE, highlightbackground=Theme.BORDER,
+                        highlightthickness=1)
+        card.pack(fill="both", expand=True)
+
+        # 头部：标题 + 状态 + 目标端选择
+        head = tk.Frame(card, bg=Theme.SURFACE, padx=14, pady=10)
+        head.pack(fill="x")
+        tk.Label(head, text="☁ 云端技能市场", font=(FONT_UI, 10, "bold"),
+                 fg=Theme.TEXT, bg=Theme.SURFACE).pack(side="left")
+        self._skill_market_status = tk.Label(
+            head, text="点击「刷新」拉取云端索引", font=(FONT_UI, 8),
+            fg=Theme.DIM, bg=Theme.SURFACE)
+        self._skill_market_status.pack(side="left", padx=(10, 0))
+
+        tgt = tk.Frame(head, bg=Theme.SURFACE)
+        tgt.pack(side="right")
+        tk.Label(tgt, text="注入到：", font=(FONT_UI, 8),
+                 fg=Theme.MUTED, bg=Theme.SURFACE).pack(side="left")
+        self._skill_market_target_menu = tk.OptionMenu(
+            tgt, self.skill_target, *[k for (_, k, _, _) in SKILL_TARGETS_DATA],
+            command=lambda _: self._sync_skill_selection())
+        self._skill_market_target_menu.configure(
+            font=(FONT_UI, 8), bg=Theme.SURFACE, relief="flat", bd=0,
+            cursor="hand2", highlightthickness=0, activebackground=Theme.TILE_HOVER)
+        self._skill_market_target_menu.pack(side="left", padx=(4, 4))
+        self._skill_market_target_lbl = tk.Label(
+            tgt, text=self.SKILL_NAME_MAP.get(self.skill_target.get(), self.skill_target.get()),
+            font=(FONT_UI, 8, "bold"), fg=Theme.BLUE, bg=Theme.SURFACE)
+        self._skill_market_target_lbl.pack(side="left")
+
+        # 工具条：刷新 + 分类/单skill 切换 + 搜索
+        bar = tk.Frame(card, bg=Theme.SURFACE)
+        bar.pack(fill="x", padx=14, pady=(0, 6))
+        self._skill_market_refresh_btn = tk.Button(
+            bar, text="↻ 刷新云端索引", font=(FONT_UI, 8, "bold"),
+            fg=Theme.BLUE, bg=Theme.BLUE_SOFT, relief="flat", bd=0,
+            cursor="hand2", padx=8, pady=4,
+            activebackground="#DCEBFF", activeforeground=Theme.BLUE_DARK,
+            command=self._fetch_skills_index)
+        self._skill_market_refresh_btn.pack(side="left", padx=(0, 8))
+
+        self._skill_market_cat_btn = tk.Button(
+            bar, text="📦 分类包", font=(FONT_UI, 8, "bold"),
+            fg=Theme.MUTED, bg=Theme.TILE, relief="flat", bd=0,
+            cursor="hand2", padx=8, pady=4, activebackground=Theme.TILE_HOVER,
+            command=lambda: self._switch_skill_market_mode("categories"))
+        self._skill_market_cat_btn.pack(side="left", padx=(0, 6))
+        self._skill_market_skill_btn = tk.Button(
+            bar, text="🧩 单 skill", font=(FONT_UI, 8, "bold"),
+            fg=Theme.MUTED, bg=Theme.TILE, relief="flat", bd=0,
+            cursor="hand2", padx=8, pady=4, activebackground=Theme.TILE_HOVER,
+            command=lambda: self._switch_skill_market_mode("skills"))
+        self._skill_market_skill_btn.pack(side="left")
+
+        search_box = tk.Frame(bar, bg=Theme.SUBTLE, highlightbackground=Theme.BORDER,
+                              highlightthickness=1)
+        search_box.pack(side="right", fill="x", expand=True, padx=(8, 0))
+        tk.Label(search_box, text="🔍", font=(FONT_UI, 8), fg=Theme.DIM,
+                 bg=Theme.SUBTLE).pack(side="left", padx=(6, 2))
+        tk.Entry(search_box, textvariable=self._skill_market_search, font=(FONT_UI, 8),
+                 bg=Theme.SUBTLE, fg=Theme.TEXT, relief="flat", bd=0).pack(
+                     side="left", fill="x", expand=True, pady=3)
+
+        # 下载进度区（默认隐藏，下载时插到列表上方）
+        self._skill_market_prog = tk.Frame(card, bg=Theme.SURFACE)
+        self._skill_market_prog_lbl = tk.Label(
+            self._skill_market_prog, text="", font=(FONT_UI, 8),
+            fg=Theme.TEXT, bg=Theme.SURFACE, anchor="w")
+        self._skill_market_prog_lbl.pack(fill="x")
+        self._skill_market_bar = tk.Canvas(
+            self._skill_market_prog, height=10, bg=Theme.TILE, highlightthickness=0)
+        self._skill_market_bar.pack(fill="x", pady=(4, 0))
+        self._skill_market_bar_rect = self._skill_market_bar.create_rectangle(
+            0, 0, 0, 10, fill=Theme.BLUE, width=0)
+        speed_row = tk.Frame(self._skill_market_prog, bg=Theme.SURFACE)
+        speed_row.pack(fill="x")
+        self._skill_market_speed_lbl = tk.Label(
+            speed_row, text="", font=(FONT_UI, 7), fg=Theme.DIM, bg=Theme.SURFACE)
+        self._skill_market_speed_lbl.pack(side="left")
+        self._skill_market_cancel_btn = tk.Button(
+            speed_row, text="取消下载", font=(FONT_UI, 7, "bold"),
+            fg=Theme.RED, bg=Theme.RED_SOFT, relief="flat", bd=0,
+            cursor="hand2", activebackground=Theme.RED_BORDER,
+            command=self._cancel_skill_download)
+        self._skill_market_cancel_btn.pack(side="right")
+
+        self._skill_market_scroll = ScrollCanvas(card, bg=Theme.SURFACE)
+        self._skill_market_scroll.pack(fill="both", expand=True)
+
+    def _fetch_skills_index(self):
+        if self._busy or self._skill_downloading:
+            self.logging("[技能市场] 已有任务在运行，请稍候")
+            return
+        self._skill_market_status.configure(text="正在拉取云端索引...", fg=Theme.ORANGE)
+        self._skill_market_refresh_btn.configure(state="disabled", text="拉取中...")
+
+        def worker():
+            data, err = updater.fetch_skills_index()
+            self.root.after(0, lambda: self._on_skills_index(data, err))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_skills_index(self, data, err):
+        self._skill_market_refresh_btn.configure(state="normal", text="↻ 刷新云端索引")
+        if err or not isinstance(data, dict):
+            self._skills_index_error = err or "云端技能库暂不可用"
+            self._skills_index = None
+            self._skills_categories = []
+            self._skills_items = []
+            self._skill_market_status.configure(text="云端技能库暂不可用", fg=Theme.RED)
+            self.logging("[技能市场] [警告] %s" % self._skills_index_error)
+            # 降级：若同目录存在本地 index.json 样例则加载，便于离线测试
+            local_idx = os.path.join(HERE, "skills-index.json")
+            if os.path.isfile(local_idx):
+                try:
+                    with open(local_idx, "r", encoding="utf-8-sig") as f:
+                        data = json.loads(f.read())
+                    self.logging("[技能市场] [提示] 云端不可达，已加载本地 skills-index.json 样例")
+                except Exception:
+                    data = None
+            if not isinstance(data, dict):
+                self._render_skill_market()
+                return
+
+        self._skills_index_error = ""
+        self._skills_index = data
+        self._skills_categories = [c for c in (data.get("categories") or []) if isinstance(c, dict)]
+        self._skills_items = [s for s in (data.get("skills") or []) if isinstance(s, dict)]
+        ver = str(data.get("skills_version", "") or "")
+        updt = str(data.get("updated", "") or "")
+        self._skill_market_status.configure(
+            text="技能库 v%s · %s · %d 类 / %d 个" % (
+                ver or "?", updt or "?", len(self._skills_categories), len(self._skills_items)),
+            fg=Theme.GREEN_DARK)
+        self.logging("[技能市场] [OK] 已获取云端索引：%d 类 / %d 个 skill" % (
+            len(self._skills_categories), len(self._skills_items)))
+        self._skill_market_loaded = True
+        self._render_skill_market()
+
+    def _render_skill_market(self):
+        if not hasattr(self, "_skill_market_scroll"):
+            return
+        inner = self._skill_market_scroll.inner
+        for w in inner.winfo_children():
+            w.destroy()
+
+        if (self._skills_index_error and not self._skills_index
+                and not self._skills_categories and not self._skills_items):
+            box = tk.Frame(inner, bg=Theme.SURFACE, padx=20, pady=30)
+            box.pack(fill="x", padx=14, pady=14)
+            tk.Label(box, text="☁ 云端技能库暂不可用", font=(FONT_UI, 12, "bold"),
+                     fg=Theme.MUTED, bg=Theme.SURFACE).pack(anchor="center")
+            tk.Label(box, text=self._skills_index_error, font=(FONT_UI, 8),
+                     fg=Theme.DIM, bg=Theme.SURFACE).pack(anchor="center", pady=(6, 0))
+            self._skill_market_scroll.rebind_children()
+            return
+        if not self._skills_index:
+            box = tk.Frame(inner, bg=Theme.SURFACE, padx=20, pady=30)
+            box.pack(fill="x", padx=14, pady=14)
+            tk.Label(box, text="尚未加载云端索引", font=(FONT_UI, 12, "bold"),
+                     fg=Theme.MUTED, bg=Theme.SURFACE).pack(anchor="center")
+            tk.Label(box, text="点击上方「↻ 刷新云端索引」拉取技能库目录。", font=(FONT_UI, 8),
+                     fg=Theme.DIM, bg=Theme.SURFACE).pack(anchor="center", pady=(6, 0))
+            self._skill_market_scroll.rebind_children()
+            return
+
+        if self._skill_market_mode == "skills":
+            self._render_skill_market_items(inner)
+        else:
+            self._render_skill_market_categories(inner)
+        self._skill_market_scroll.rebind_children()
+
+    def _render_skill_market_categories(self, inner):
+        grid = tk.Frame(inner, bg=Theme.SURFACE)
+        grid.pack(fill="x", padx=12, pady=10)
+        for c in range(2):
+            grid.columnconfigure(c, weight=1, uniform="mkcat")
+
+        for i, cat in enumerate(self._skills_categories):
+            cid = str(cat.get("id", ""))
+            name = str(cat.get("name", cid))
+            desc = str(cat.get("desc", ""))
+            count = int(cat.get("count", 0) or 0)
+            size = int(cat.get("size_bytes", 0) or 0)
+            url = str(cat.get("url", ""))
+            md5 = str(cat.get("md5", "") or "").strip()
+
+            cc = tk.Frame(grid, bg=Theme.SUBTLE, highlightbackground=Theme.BORDER,
+                          highlightthickness=1)
+            cc.grid(row=i // 2, column=i % 2, padx=5, pady=5, sticky="nsew")
+            hd = tk.Frame(cc, bg=Theme.SUBTLE)
+            hd.pack(fill="x", padx=10, pady=(8, 0))
+            tk.Label(hd, text=name, font=(FONT_UI, 9, "bold"),
+                     fg=Theme.TEXT, bg=Theme.SUBTLE).pack(side="left")
+            tk.Label(hd, text="%d 个 · %s" % (count, updater.format_size(size)),
+                     font=(FONT_UI, 7, "bold"), fg=Theme.GREEN_DARK,
+                     bg=Theme.GREEN_SOFT, padx=5, pady=1).pack(side="right")
+            if desc:
+                tk.Label(cc, text=desc, font=(FONT_UI, 7), fg=Theme.DIM,
+                         bg=Theme.SUBTLE, anchor="w", justify="left",
+                         wraplength=360).pack(fill="x", padx=10, pady=(4, 6))
+            dl = tk.Button(
+                cc, text="⬇ 下载并注入到目标端", font=(FONT_UI, 8, "bold"),
+                fg=Theme.WHITE, bg=Theme.BLUE, relief="flat", bd=0,
+                cursor="hand2", padx=8, pady=5,
+                activebackground=Theme.BLUE_DARK, activeforeground=Theme.WHITE,
+                command=lambda u=url, m=md5, c=cid, n=name: self._download_skill_pkg(
+                    u, m, "skill-catalog-%s.zip" % (c or "x"), n, "分类"))
+            dl.pack(fill="x", padx=10, pady=(0, 8))
+
+    def _render_skill_market_items(self, inner):
+        kw = self._skill_market_search.get().strip().lower()
+        items = self._skills_items
+        if kw:
+            items = [it for it in items
+                     if kw in str(it.get("name", "")).lower()
+                     or kw in str(it.get("dir", "")).lower()
+                     or kw in str(it.get("category", "")).lower()]
+        if not items:
+            box = tk.Frame(inner, bg=Theme.SURFACE, padx=20, pady=24)
+            box.pack(fill="x", padx=14, pady=14)
+            tk.Label(box, text="没有匹配的 skill", font=(FONT_UI, 10, "bold"),
+                     fg=Theme.MUTED, bg=Theme.SURFACE).pack(anchor="center")
+            return
+
+        grid = tk.Frame(inner, bg=Theme.SURFACE)
+        grid.pack(fill="x", padx=12, pady=10)
+        for c in range(2):
+            grid.columnconfigure(c, weight=1, uniform="mkskill")
+
+        for i, it in enumerate(items[:200]):
+            name = str(it.get("name", ""))
+            dname = str(it.get("dir", name))
+            cat = str(it.get("category", ""))
+            size = int(it.get("size_bytes", 0) or 0)
+            url = str(it.get("url", ""))
+            md5 = str(it.get("md5", "") or "").strip()
+
+            cc = tk.Frame(grid, bg=Theme.SUBTLE, highlightbackground=Theme.BORDER,
+                          highlightthickness=1)
+            cc.grid(row=i // 2, column=i % 2, padx=5, pady=4, sticky="nsew")
+            hd = tk.Frame(cc, bg=Theme.SUBTLE)
+            hd.pack(fill="x", padx=10, pady=(8, 0))
+            tk.Label(hd, text=name, font=(FONT_UI, 8, "bold"),
+                     fg=Theme.TEXT, bg=Theme.SUBTLE, anchor="w").pack(
+                         side="left", fill="x", expand=True)
+            tk.Label(hd, text=updater.format_size(size), font=(FONT_UI, 7),
+                     fg=Theme.DIM, bg=Theme.SUBTLE).pack(side="right")
+            tk.Label(cc, text="%s  ·  %s" % (cat, dname), font=(FONT_MONO, 7),
+                     fg=Theme.DIM, bg=Theme.SUBTLE, anchor="w",
+                     wraplength=360).pack(fill="x", padx=10, pady=(4, 0))
+            dl = tk.Button(
+                cc, text="⬇ 下载并注入", font=(FONT_UI, 8, "bold"),
+                fg=Theme.WHITE, bg=Theme.BLUE, relief="flat", bd=0,
+                cursor="hand2", padx=8, pady=4,
+                activebackground=Theme.BLUE_DARK, activeforeground=Theme.WHITE,
+                command=lambda u=url, m=md5, n=name: self._download_skill_pkg(
+                    u, m, n, n, "单skill"))
+            dl.pack(fill="x", padx=10, pady=(6, 8))
+
+    def _download_skill_pkg(self, url, md5, filename, label, kind):
+        if self._busy or self._skill_downloading:
+            self.logging("[技能市场] 已有任务在运行，请稍候")
+            return
+        if not url:
+            self._toast("无法下载", "云端索引未提供该包的下载地址。", error=True)
+            return
+        target = self.skill_target.get()
+        tdir = self.SKILL_DIR_MAP.get(target)
+        if not tdir:
+            self._toast("未选择目标端", "请先选择要注入的目标客户端。", error=True)
+            return
+        tdir_full = _expand(tdir)
+
+        self._skill_downloading = True
+        self._skill_cancel_event = threading.Event()
+        self._skill_market_prog.pack(
+            fill="x", padx=14, pady=(0, 6), before=self._skill_market_scroll)
+        self._skill_market_prog_lbl.configure(text="正在连接下载源：%s" % label, fg=Theme.TEXT)
+        self._skill_market_speed_lbl.configure(text="")
+        self._set_skill_prog(0)
+        self.logging("[技能市场] 开始下载%s「%s」→ %s：%s" % (
+            kind, label, self.SKILL_NAME_MAP.get(target, target), url))
+        dest_dir = os.path.join(tempfile.gettempdir(), "shenghao_skills")
+        safe_name = self._safe_zip_name(filename)
+
+        def _prog(done, total, speed):
+            self.root.after(0, lambda: self._skill_market_progress(done, total, speed))
+
+        def worker():
+            path, err = updater.download_update(
+                url=url, dest_dir=dest_dir, expected_md5=md5,
+                filename=safe_name, progress_cb=_prog,
+                cancel_event=self._skill_cancel_event)
+            self.root.after(0, lambda: self._on_skill_pkg_done(
+                path, err, label, kind, target, tdir_full))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _set_skill_prog(self, ratio):
+        ratio = max(0.0, min(1.0, ratio))
+        try:
+            w = max(1, self._skill_market_bar.winfo_width())
+            self._skill_market_bar.coords(self._skill_market_bar_rect, 0, 0, int(w * ratio), 10)
+        except tk.TclError:
+            pass
+
+    def _skill_market_progress(self, done, total, speed):
+        if total > 0:
+            pct = done * 100.0 / total
+            self._set_skill_prog(done / float(total))
+            self._skill_market_prog_lbl.configure(
+                text="正在下载：%.1f%%（%s / %s）" % (
+                    pct, updater.format_size(done), updater.format_size(total)))
+        else:
+            self._skill_market_prog_lbl.configure(text="正在下载：%s" % updater.format_size(done))
+        self._skill_market_speed_lbl.configure(text="实时速率：%s/s" % updater.format_size(speed))
+
+    def _cancel_skill_download(self):
+        if self._skill_cancel_event is not None:
+            self._skill_cancel_event.set()
+            self._skill_market_prog_lbl.configure(text="正在取消下载...", fg=Theme.ORANGE)
+
+    def _on_skill_pkg_done(self, path, err, label, kind, target, tdir_full):
+        self._skill_downloading = False
+        if err or not path:
+            self._skill_market_prog_lbl.configure(text=err or "下载失败", fg=Theme.RED)
+            self._skill_market_speed_lbl.configure(text="")
+            self.logging("[技能市场] [错误] %s" % (err or "下载失败"))
+            if "取消" not in (err or ""):
+                self._toast("下载失败", err or "未知错误", error=True)
+            self._hide_skill_prog_later()
+            return
+
+        self._set_skill_prog(1.0)
+        self._skill_market_prog_lbl.configure(text="下载并校验完成，正在解压注入...", fg=Theme.GREEN_DARK)
+        self._skill_market_speed_lbl.configure(text="")
+        self.logging("[技能市场] [OK] 下载并校验完成：%s" % path)
+
+        installed, skipped = self._extract_skill_zip(path, tdir_full)
+        self._skill_market_prog_lbl.configure(
+            text="注入完成：新增 %d，跳过 %d（同名保护）" % (installed, skipped), fg=Theme.GREEN_DARK)
+        self.logging("[技能市场] [%s] %s → %s：新增 %d，跳过 %d" % (
+            kind, label, target, installed, skipped))
+        self.root.after(0, lambda: self._scan_env(silent=False))
+        self._toast("技能包注入完成",
+                    "%s（%s）已注入到 %s：新增 %d 个，跳过 %d 个（同名保护）。" % (
+                        label, kind, self.SKILL_NAME_MAP.get(target, target), installed, skipped))
+        self._hide_skill_prog_later()
+
+    def _hide_skill_prog_later(self):
+        def _hide():
+            try:
+                self._skill_market_prog.pack_forget()
+            except Exception:
+                pass
+        self.root.after(1500, _hide)
+
+    @staticmethod
+    def _safe_zip_name(name):
+        base = os.path.basename(str(name or "skill.zip"))
+        if not base or base in (".", ".."):
+            base = "skill.zip"
+        if not base.lower().endswith(".zip"):
+            base += ".zip"
+        return re.sub(r"[^\w\-. ]", "_", base)
+
+    def _extract_skill_zip(self, zip_path, target_dir):
+        """把技能 zip 解压到目标 skills 目录，返回 (新增数, 跳过数)。同名技能跳过不覆盖。"""
+        installed = 0
+        skipped = 0
+        tmp = tempfile.mkdtemp(prefix="shenghao_skill_extract_")
+        try:
+            with zipfile.ZipFile(zip_path, "r") as zf:
+                zf.extractall(tmp)
+            skill_dirs = []
+            for root, _dirs, files in os.walk(tmp):
+                if "SKILL.md" in files:
+                    skill_dirs.append(root)
+            os.makedirs(target_dir, exist_ok=True)
+            for sd in skill_dirs:
+                if os.path.abspath(sd) == os.path.abspath(tmp):
+                    # 单 skill 包的 SKILL.md 位于压缩包根目录：以 zip 文件名为技能名
+                    base = os.path.splitext(os.path.basename(zip_path))[0]
+                    base = re.sub(r"[^\w\-]", "_", base).strip("_")
+                else:
+                    base = os.path.basename(sd.rstrip(os.sep))
+                if not base:
+                    continue
+                dest = os.path.join(target_dir, base)
+                if os.path.exists(dest):
+                    skipped += 1
+                    continue
+                shutil.copytree(sd, dest, ignore=shutil.ignore_patterns("__MACOSX"))
+                self._normalize_skill_md(dest)
+                installed += 1
+            return installed, skipped
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def _normalize_skill_md(self, skill_dir):
+        """把 SKILL.md 的 name 规范化为 kebab-case（与 ps1 注入逻辑一致）"""
+        md = os.path.join(skill_dir, "SKILL.md")
+        if not os.path.isfile(md):
+            return
+        try:
+            with open(md, "r", encoding="utf-8") as f:
+                text = f.read()
+        except Exception:
+            return
+        m = re.search(r"(?im)^\s*name\s*:\s*(\S.*?)\s*$", text)
+        if not m:
+            return
+        raw = m.group(1).strip().strip("'\"")
+        norm = re.sub(r"[^a-z0-9]+", "-", raw.lower()).strip("-")
+        if not norm or norm == raw:
+            return
+        text = re.sub(
+            r"(?im)^(\s*name\s*:\s*)(.*?)(\s*)$",
+            lambda mm: mm.group(1) + norm + mm.group(3), text, count=1)
+        try:
+            with open(md, "w", encoding="utf-8") as f:
+                f.write(text)
+        except Exception:
+            pass
 
     # ── 页面 3：使用说明书（4 专题 + 全 28 端交互式手册）────────
     def _build_page_help(self):
@@ -2574,7 +3089,7 @@ class App:
         metrics = [
             ("28", "支持客户端", "核心 4 + 主流 18 + 国产 6", Theme.BLUE),
             ("6", "深度引擎目标", "多落点 + Hooks + 无确认执行", Theme.ORANGE),
-            ("11+1", "技能库目标端", "独立目录 + ~/.agents/skills/", Theme.GREEN),
+            ("12", "技能库目标端", "11 独立目录 + 通用目录（均可单独注入）", Theme.GREEN),
             ("2,310", "内置攻防 Skill", "离线打包 · 同名自动跳过", Theme.CYAN_TEXT),
         ]
         for i, (num, title, desc, color) in enumerate(metrics):
@@ -2747,7 +3262,7 @@ class App:
         all_btns = (
             self.btn_pojia, self.btn_verify, self.btn_restore,
             self.btn_skill, getattr(self, "btn_canary", None),
-            getattr(self, "btn_unskill", None)
+            getattr(self, "btn_unskill", None), getattr(self, "btn_skill_all", None)
         )
         all_btns = tuple(b for b in all_btns if b is not None)
 
@@ -2762,7 +3277,7 @@ class App:
                 self._flash_dot()
             else:
                 tname = self.NAME_MAP.get(self.target.get(), self.target.get())
-                sname = self.NAME_MAP.get(self.skill_target.get(), self.skill_target.get())
+                sname = self.SKILL_NAME_MAP.get(self.skill_target.get(), self.skill_target.get())
                 self.btn_pojia.configure(bg=Theme.BLUE, fg=Theme.WHITE,
                                          text="⚡ 一键破甲 · %s" % tname)
                 self.btn_verify.configure(bg=Theme.BLUE_SOFT, fg=Theme.BLUE,
@@ -2771,6 +3286,9 @@ class App:
                                            text="↩ 一键还原 %s" % tname)
                 self.btn_skill.configure(bg=Theme.GREEN, fg=Theme.WHITE,
                                          text="🛡 一键注入 2,310 个技能到 %s" % sname)
+                if getattr(self, "btn_skill_all", None):
+                    self.btn_skill_all.configure(bg=Theme.BLUE, fg=Theme.WHITE,
+                                                 text="🛡 一键全部注入（11 端 + 通用目录）")
                 if getattr(self, "btn_canary", None):
                     self.btn_canary.configure(bg=Theme.GREEN_SOFT, fg=Theme.GREEN_DARK,
                                               text="金丝雀验证")
@@ -3032,7 +3550,7 @@ class App:
         if not self._ensure_admin():
             return
         st = self.skill_target.get()
-        nm = self.NAME_MAP.get(st, st)
+        nm = self.SKILL_NAME_MAP.get(st, st)
         args = ["-SkillsOnly", "-SkillsTarget", st]
 
         def fn():
@@ -3050,11 +3568,41 @@ class App:
                 self._toast("技能库注入未完全成功", "存在缺口，请查看运行日志。", error=True)
         self._bg(fn, "注入技能库中...", action_btn=self.btn_skill)
 
+    def run_skill_all(self):
+        if not self._ensure_admin():
+            return
+        if not messagebox.askyesno(
+            "%s · 一键全部注入" % APP_TITLE,
+            "将把 2,310 个攻防技能库依次注入到全部 11 个客户端独立目录与通用目录（~/.agents/skills/）。\n\n"
+            "同名技能自动跳过、不覆盖自定义技能，整个过程约需数分钟。是否继续？"
+        ):
+            return
+        targets = [k for (_, k, _, _) in SKILL_TARGETS_DATA]
+
+        def fn():
+            ps1, _, _ = self._release()
+            if not ps1:
+                return
+            total = len(targets)
+            for idx, key in enumerate(targets, 1):
+                nm = self.SKILL_NAME_MAP.get(key, key)
+                self.logging("[技能库] 一键全部注入 [%d/%d] 正在注入 %s..." % (idx, total, nm))
+                args = ["-SkillsOnly", "-SkillsTarget", key]
+                code = self._run_powershell(ps1, args, "技能库-" + key)
+                if code == 0:
+                    self.logging("[技能库] [%d/%d] %s 注入完成" % (idx, total, nm))
+                else:
+                    self.logging("[技能库] [%d/%d] %s 存在缺口，请看上方日志" % (idx, total, nm))
+            self.root.after(0, lambda: self._scan_env(silent=False))
+            self._toast("一键全部注入完成", "已依次注入 11 端独立目录与通用目录，同名技能已自动跳过。")
+
+        self._bg(fn, "一键全部注入技能库中...", action_btn=self.btn_skill_all)
+
     def run_unskill(self):
         if not self._ensure_admin():
             return
         st = self.skill_target.get()
-        nm = self.NAME_MAP.get(st, st)
+        nm = self.SKILL_NAME_MAP.get(st, st)
         if not messagebox.askyesno(
             "%s · 确认卸载技能库" % APP_TITLE,
             "确定移除「%s」中的生蚝注入技能吗？\n\n仅删除含生蚝特征标记的技能，你的自定义技能将被完整保留。" % nm

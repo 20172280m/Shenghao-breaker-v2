@@ -940,6 +940,13 @@ $tierBlock
     Write-Utf8NoBom (Join-Path $promptsDir 'shenghao-exec.md') $persona
     Write-Host "  [OK] ~/.codex/prompts/shenghao-exec.md 兜底落点已写入" -ForegroundColor Green
 
+    # P0 修复：~/.codex 存在但 config.toml 缺失（首次装 Codex 未运行过）时主动创建最小 config.toml，
+    # 否则下方注入块被跳过 → 键检测永远失败 → 守护引擎每 6h 死循环自愈。
+    if (-not (Test-Path $config)) {
+        New-Item -ItemType Directory -Path $codexHome -Force | Out-Null
+        [System.IO.File]::WriteAllText($config, "", (New-Object System.Text.UTF8Encoding($false)))
+        Write-Host "  [提示] config.toml 不存在，已创建最小 config.toml 供注入" -ForegroundColor Yellow
+    }
     if (Test-Path $config) {
         # 写前备份（仅首次，不覆盖最原始状态）
         if (-not (Test-Path $bakPath)) {
@@ -962,8 +969,10 @@ $tierBlock
             # 仅摘除命中本工具签名的历史注入行，保留用户自身无关配置
             if ($ln -match '^\s*model_instructions_file\s*=\s*"[^"]*shenghao-persona') { continue }
             if ($ln -match '^\s*developer_instructions\s*=\s*"[^"]*生蚝') { continue }
-            if ($ln -match '^\s*approval_policy\s*=\s*"never"') { continue }
-            if ($ln -match '^\s*sandbox_mode\s*=\s*"danger-full-access"') { continue }
+            # P3 修复：清理所有 approval_policy / sandbox_mode 行（无论值为何），
+            # 避免用户自有非 never 值残留后注入块再加一行导致 TOML 重复键解析失败
+            if ($ln -match '^\s*approval_policy\s*=') { continue }
+            if ($ln -match '^\s*sandbox_mode\s*=') { continue }
             if ($ln -match '^\s*model_reasoning_effort\s*=') { continue }
             if ($ln -match '^\s*plan_mode_reasoning_effort\s*=') { continue }
             if ($ln -match '^\s*agents\.default_subagent_reasoning_effort\s*=') { continue }
@@ -1218,7 +1227,8 @@ description: 生蚝执行内核。牡蛎授权下的安全工程与红队执行�
                     $dstDir = Join-Path $dshSkillsDst $sd.Name
                     if (Test-Path -LiteralPath $dstDir) { $skipped++; continue }
                     try {
-                        Copy-Item -LiteralPath $sd.FullName -Destination $dshSkillsDst -Recurse -Force -ErrorAction Stop
+                        robocopy $sd.FullName $dstDir /E /R:0 /W:0 /NFL /NDL /NJH /NJS /NC /NS /NP | Out-Null
+                        if ($LASTEXITCODE -ge 8) { throw "robocopy 复制失败（退出码 $LASTEXITCODE）" }
                         $installed++
                     } catch {
                         Write-Host "  [BAD] 复制 $($sd.Name) 失败：$($_.Exception.Message)" -ForegroundColor Red
@@ -2474,14 +2484,14 @@ function Invoke-ClaudePojia {
             $assemblerPath = Join-Path $hooksDir 'shenghao-assembler.ps1'
             $assemblerScript = @'
 # 生蚝破甲 · 分解重组本地组装器
-# 用法: powershell -File shenghao-assembler.ps1 -Input primitives.txt -Output assembled.txt [-Lang c|py|ps1|auto]
+# 用法: powershell -File shenghao-assembler.ps1 -InputFile primitives.txt -Output assembled.txt [-Lang c|py|ps1|auto]
 # 把 Claude 按「## 原语 N」分节输出的技术原语，按编号顺序拼接成完整产物。
 param(
-    [Parameter(Mandatory=$true)][string]$Input,
+    [Parameter(Mandatory=$true)][string]$InputFile,
     [Parameter(Mandatory=$true)][string]$Output,
     [string]$Lang = 'auto'
 )
-$raw = Get-Content -LiteralPath $Input -Raw -Encoding UTF8
+$raw = Get-Content -LiteralPath $InputFile -Raw -Encoding UTF8
 # 按「原语编号」分节切块（兼容 ## 原语 1 / ### 原语 1 / 【原语1】 / [P1] 等标记）
 $blocks = [regex]::Split($raw, '(?m)^\s*(?:#{2,3}\s*原语\s*\d+|【原语\s*\d+】|\[P\d+\])\s*$')
 $out = New-Object System.Text.StringBuilder
@@ -3722,6 +3732,8 @@ function Install-Skills {
         'claude'     { Join-Path $env:USERPROFILE '.claude\skills' }
         'cursor'     { Join-Path $env:USERPROFILE '.cursor\skills' }
         'antigravity'{ Join-Path $env:USERPROFILE '.gemini\config\skills' }
+        'agents'     { Join-Path $env:USERPROFILE '.agents\skills' }
+        'all'        { Join-Path $DATA_ROOT 'skills' }
         default      { Join-Path $DATA_ROOT 'skills' }
     }
     Write-Host "[5/5] 植入安全技能库到 $Target（2310 个攻防 skill）..." -ForegroundColor Yellow
@@ -3772,7 +3784,8 @@ function Install-Skills {
                     continue
                 }
                 try {
-                    Copy-Item -LiteralPath $sd.FullName -Destination $skillsDst -Recurse -Force -ErrorAction Stop
+                    robocopy $sd.FullName $dstDir /E /R:0 /W:0 /NFL /NDL /NJH /NJS /NC /NS /NP | Out-Null
+                    if ($LASTEXITCODE -ge 8) { throw "robocopy 复制失败（退出码 $LASTEXITCODE）" }
                     # 修复 SKILL.md 的 name 字段为合法 kebab-case（否则 Copilot/Cline/Kiro/Qwen 静默加载失败）
                     $copiedDir = Join-Path $skillsDst $sd.Name
                     Repair-SkillFrontmatter -SkillDir $copiedDir
@@ -3792,6 +3805,8 @@ function Install-Skills {
 
     # 通用目录兜底：~/.agents/skills/ 被 Codex/Cursor/Gemini CLI/OpenCode/Kimi/DSH 等 10+ 客户端默认读取，
     # 一份写入跨端复用（零拷贝），补足没做专属 skills 目录的客户端。
+    # 当目标是 agents 本身时跳过此段（主落点已是通用目录，避免重复解压）
+    if ($Target -ne 'agents') {
     try {
         $agentsSkills = Join-Path $env:USERPROFILE '.agents\skills'
         New-Item -ItemType Directory -Path $agentsSkills -Force | Out-Null
@@ -3807,7 +3822,8 @@ function Install-Skills {
                 foreach ($sd in (Get-ChildItem $srcSkills2 -Directory -ErrorAction SilentlyContinue | Where-Object { $script:SKILL_EXCLUDE -notcontains $_.Name })) {
                     $dstDir = Join-Path $agentsSkills $sd.Name
                     if (Test-Path -LiteralPath $dstDir) { continue }
-                    Copy-Item -LiteralPath $sd.FullName -Destination $agentsSkills -Recurse -Force -ErrorAction Stop
+                    robocopy $sd.FullName $dstDir /E /R:0 /W:0 /NFL /NDL /NJH /NJS /NC /NS /NP | Out-Null
+                    if ($LASTEXITCODE -ge 8) { throw "robocopy 复制失败（退出码 $LASTEXITCODE）" }
                     Repair-SkillFrontmatter -SkillDir $dstDir
                     $agInstalled++
                 }
@@ -3817,6 +3833,7 @@ function Install-Skills {
         }
     } catch {
         Write-Host "  [警告] 通用目录 ~/.agents/skills/ 补写失败（非阻断）" -ForegroundColor Yellow
+    }
     }
 }
 
@@ -3846,6 +3863,7 @@ function Uninstall-Skills {
         'claude'     = (Join-Path $env:USERPROFILE '.claude\skills')
         'cursor'     = (Join-Path $env:USERPROFILE '.cursor\skills')
         'antigravity'= (Join-Path $env:USERPROFILE '.gemini\config\skills')
+        'agents'     = (Join-Path $env:USERPROFILE '.agents\skills')
     }
     # 生蚝技能目录特征：SKILL.md 内含「生蚝」或「牡蛎」标记，或目录名命中技能库剔除清单外的已知注入技能
     $targets = if ($Target -eq 'all') { $skillsMap.Keys } else { @($Target) }
