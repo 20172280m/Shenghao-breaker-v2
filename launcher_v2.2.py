@@ -1142,6 +1142,7 @@ class App:
         # 本机目录探测状态
         self._installed_map = {}
         self._skill_count_map = {}
+        self._manual_dirs = {}       # 手动指定的目标配置目录 {key: 绝对路径}
         self._scan_env(silent=True)
 
         # 运行状态
@@ -1564,7 +1565,17 @@ class App:
         self._injected_map = {}
         for t in TARGETS_DATA:
             k = t["key"]
-            found = any(os.path.isdir(_expand(d)) for d in t["probe_dirs"])
+            found = False
+            # 手动指定路径优先（用户自定义安装位置，绕过默认探测）
+            md = self._manual_dirs.get(k)
+            if md and os.path.isdir(md):
+                found = True
+            if not found:
+                # 目录存在 OR 文件存在 都算已装（部分客户端配置是文件而非目录）
+                found = any(
+                    os.path.isdir(_expand(d)) or os.path.isfile(_expand(d))
+                    for d in t["probe_dirs"]
+                )
             self._installed_map[k] = found
             self._injected_map[k] = self._is_target_injected(k) if found else False
 
@@ -2168,6 +2179,15 @@ class App:
                                        fg=Theme.DIM, bg=Theme.SURFACE,
                                        anchor="w", justify="left", wraplength=260)
         self._ins_probe_lbl.pack(side="left", fill="x", expand=True)
+        self._ins_manual_dir_link = tk.Label(
+            sub_r, text="手动选目录", font=(FONT_UI, 8, "bold"),
+            fg=Theme.BLUE, bg=Theme.SURFACE, cursor="hand2"
+        )
+        self._ins_manual_dir_link.pack(side="right", padx=(0, 8))
+        self._ins_manual_dir_link.bind("<Button-1>", lambda e: self._pick_manual_dir())
+        bind_hover(self._ins_manual_dir_link, Theme.SURFACE, Theme.SURFACE,
+                   fg_targets=[self._ins_manual_dir_link],
+                   fg_enter=Theme.BLUE_DARK, fg_leave=Theme.BLUE)
         self._ins_manual_link = tk.Label(
             sub_r, text="说明书 ↗", font=(FONT_UI, 8, "bold"),
             fg=Theme.BLUE, bg=Theme.SURFACE, cursor="hand2"
@@ -2651,6 +2671,31 @@ class App:
         )
         val_lbl.pack(fill="x", pady=(3, 0))
 
+    def _pick_manual_dir(self):
+        """手动指定当前目标的配置目录（绕过默认探测，适配自定义安装位置）"""
+        key = self.target.get()
+        t = self.META_BY_KEY.get(key)
+        if not t:
+            return
+        cur = self._manual_dirs.get(key, "")
+        title = "选择 %s 配置目录" % t["name"]
+        d = filedialog.askdirectory(title=title, initialdir=cur or os.path.expanduser("~"))
+        if not d:
+            return
+        d = os.path.normpath(d)
+        self._manual_dirs[key] = d
+        self.logging("[手动位置] %s 配置目录已指定：%s" % (t["name"], d))
+        self._scan_env(silent=False)
+        self._toast("已指定目录", "%s 配置目录已设为：\n%s\n将优先使用该目录破甲。" % (t["name"], d))
+
+    def _clear_manual_dir(self):
+        """清除当前目标的手动目录，恢复默认探测"""
+        key = self.target.get()
+        if key in self._manual_dirs:
+            del self._manual_dirs[key]
+            self.logging("[手动位置] 已清除手动目录，恢复默认探测")
+            self._scan_env(silent=False)
+
     def _sync_inspector(self):
         key = self.target.get()
         t = self.META_BY_KEY.get(key)
@@ -2670,7 +2715,7 @@ class App:
                 highlightbackground=Theme.GREEN_BORDER, highlightthickness=1
             )
             self._ins_probe_lbl.configure(
-                text="已检出配置目录：%s" % t["probe_dirs"][0], fg=Theme.GREEN_DARK
+                text="已检出配置目录：%s" % (self._manual_dirs.get(key) or t["probe_dirs"][0]), fg=Theme.GREEN_DARK
             )
         elif installed:
             self._ins_status_chip.configure(
@@ -2678,7 +2723,7 @@ class App:
                 highlightbackground=Theme.ORANGE_BORDER, highlightthickness=1
             )
             self._ins_probe_lbl.configure(
-                text="已检出配置目录：%s" % t["probe_dirs"][0], fg=Theme.TEXT_SEC
+                text="已检出配置目录：%s" % (self._manual_dirs.get(key) or t["probe_dirs"][0]), fg=Theme.TEXT_SEC
             )
         elif t["auto_mkdir"]:
             self._ins_status_chip.configure(
@@ -5632,6 +5677,10 @@ class App:
             args.append("-Stealth")
         if self.opt_skip_restart.get():
             args.append("-SkipRestart")
+        # 手动指定配置目录（绕过默认探测）
+        md = self._manual_dirs.get(target)
+        if md:
+            args += ["-ManualDir", md]
         return args, desc
 
     def run_pojia(self):

@@ -18,7 +18,7 @@ import urllib.parse
 import urllib.error
 
 
-APP_VERSION = "2.5.14"
+APP_VERSION = "2.5.15"
 APP_TITLE = "生蚝破甲"
 
 UPDATE_URL = "https://shenhaox.com/downloads/update.json"
@@ -38,6 +38,17 @@ _CHUNK_SIZE = 128 * 1024
 
 # 内置版本更新日志（离线可读，检查更新后与云端 update.json 的 changelog 自动合并）
 LOCAL_CHANGELOG = [
+    {
+        "version": "2.5.15",
+        "date": "2026-12-23",
+        "tag": "最新",
+        "title": "修复软件位置探测 + 手动选位置",
+        "changes": [
+            "修复探测 bug：本机探测从「只认目录」改为「目录或文件存在都算已装」，部分配置为文件的客户端不再漏判。",
+            "新增「手动选目录」：检视台右上角一键指定任意目标的自定义配置目录，绕过默认探测，适配非默认安装位置（D 盘/自定义路径等）。",
+            "破甲脚本新增 -ManualDir 参数，Codex/DSH/Muse/MiniMax 四端支持手动指定配置目录。",
+        ],
+    },
     {
         "version": "2.5.14",
         "date": "2026-12-23",

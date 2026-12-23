@@ -28,6 +28,7 @@ param(
     [switch]$RestoreOnly,       # 只还原对应软件（配合 -RestoreTarget）
     [string]$RestoreTarget,     # 还原目标：workbuddy/codex/dsh/muse
     [string]$ManualWbDir,
+    [string]$ManualDir,          # 手动指定目标配置目录（覆盖默认探测，适配自定义安装位置；配合 -CodexOnly/-DshOnly/-ExtraOnly/-MuseOnly 使用）
     [string]$SkillsZip,         # skills-pack.zip 路径；缺省从脚本同目录/临时目录探测
     [switch]$KillApp,           # 注入前结束 WorkBuddyAI 进程，避免档案被占用导致写入失败
     [switch]$Stealth,           # 去特征化（防封号）：替换特征词/删自检口令/删尾注，降低服务端指纹命中
@@ -637,6 +638,7 @@ if ($RestoreOnly) {
 # ---------- Muse Code 深度破甲（供 -MuseOnly 早退调用）----------
 function Invoke-MusePojia {
     $museHome = Join-Path $env:USERPROFILE '.config\muse'
+    if ($ManualDir) { $museHome = $ManualDir }
     if (-not (Test-Path -LiteralPath $museHome)) {
         New-Item -ItemType Directory -Path $museHome -Force | Out-Null
         Write-Host "  [OK] 已创建 Muse 配置目录 $museHome" -ForegroundColor Green
@@ -774,6 +776,7 @@ param([string]`$EventName = 'SessionStart')
 function Invoke-MinimaxPojia {
     param([switch]$DryRun)
     $minimaxHome = Join-Path $env:USERPROFILE '.minimax'
+    if ($ManualDir) { $minimaxHome = $ManualDir }
     if ($DryRun) {
         Write-Host "  [DRY] MiniMax 演练：目标目录 $minimaxHome（只读，不写入）" -ForegroundColor Cyan
         return
@@ -926,6 +929,7 @@ param([string]`$EventName = 'SessionStart')
 function Invoke-CodexPojia {
     param([string]$ModelVer = '6.2', [string]$CodexModel = '', [switch]$CodexOfficial)
     $codexHome = Join-Path $env:USERPROFILE '.codex'
+    if ($ManualDir) { $codexHome = $ManualDir }
     $config = Join-Path $codexHome 'config.toml'
     $personaPath = Join-Path $codexHome 'shenghao-persona.md'
     $agentsPath = Join-Path $codexHome 'AGENTS.md'
@@ -1452,6 +1456,7 @@ $tierBlock
 # ---------- DSH 破甲函数（提前定义，供 -DshOnly 早退调用）----------
 function Invoke-DshPojia {
     $dshHome = Join-Path $env:USERPROFILE '.dsh'
+    if ($ManualDir) { $dshHome = $ManualDir }
     if (-not (Test-Path $dshHome)) {
         Write-Host "  [MISS] 未检测到 DSH（~/.dsh 不存在），跳过。装好 DSH 后重跑即可。" -ForegroundColor Yellow
         return
