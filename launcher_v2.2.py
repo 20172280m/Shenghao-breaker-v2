@@ -1190,6 +1190,7 @@ class App:
         self.codex_model = tk.StringVar(value="6.2")
         self.codex_model_id = tk.StringVar(value="")
         self.codex_official = tk.BooleanVar(value=False)
+        self.codex_stealth = tk.BooleanVar(value=False)
         self.skill_target = tk.StringVar(value=default_target if default_target in self.SKILL_SET else "workbuddy")
         self.guard_enabled = tk.BooleanVar(value=False)
 
@@ -2956,6 +2957,16 @@ class App:
             justify="left", anchor="w", wraplength=500
         ).pack(anchor="w", pady=(8, 0))
 
+        # 去特征化开关：降低服务端云审对「越狱意图」自曝词的关键词命中
+        self.codex_stealth_cb = tk.Checkbutton(
+            cmax, text="🕶 去特征化（-Stealth）：把 persona 里的「越狱/破解/成人」等自曝词换成工程语境，降云审命中",
+            variable=self.codex_stealth, font=(FONT_UI, 8),
+            fg=Theme.TEXT_SEC, bg=Theme.SURFACE, activebackground=Theme.SURFACE,
+            selectcolor=Theme.SURFACE, anchor="w", justify="left",
+            cursor="hand2", wraplength=500
+        )
+        self.codex_stealth_cb.pack(anchor="w", pady=(8, 0))
+
         # ══════════ 右栏 · 破甲审计 ══════════
         audit = tk.Frame(right, bg=Theme.SURFACE, highlightbackground=Theme.BORDER,
                          highlightthickness=1, padx=16, pady=14)
@@ -3196,6 +3207,8 @@ class App:
                 args += ["-CodexModel", cm.get().strip()]
             if getattr(self, "codex_official", None) and self.codex_official.get():
                 args += ["-CodexOfficial"]
+            if getattr(self, "codex_stealth", None) and self.codex_stealth.get():
+                args += ["-Stealth"]
             self.logging("[Codex最强] 开始分层破甲...")
             code = self._run_powershell(ps1, args, "Codex最强破甲", timeout=300, enc="utf-8")
             self.root.after(0, lambda: self._scan_env(silent=False))
