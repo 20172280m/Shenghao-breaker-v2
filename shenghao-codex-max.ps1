@@ -501,20 +501,29 @@ if (Test-Path -LiteralPath $config) {
             if ($ln -match '^\s*#\s*SHENGHAO:END') { $inBlock = $false }
             continue
         }
-        if ($ln -match '^\s*model_instructions_file\s*=\s*"[^"]*shenghao-persona') { continue }
-        if ($ln -match '^\s*developer_instructions\s*=\s*"[^"]*生蚝') { continue }
+        # 幂等清理：按「键名」无条件删除旧行，避免值不匹配漏删导致 duplicate key
+        if ($ln -match '^\s*model\s*=') { continue }
+        if ($ln -match '^\s*model_instructions_file\s*=') { continue }
+        # 先捕获用户原有的 developer_instructions 值（保留后再做键名清理，避免被静默丢弃）
+        if ($null -eq $userDev -and $ln -match '^\s*developer_instructions\s*=\s*"(.+)"\s*$') { $userDev = $Matches[1]; continue }
+        if ($ln -match '^\s*developer_instructions\s*=') { continue }
         if ($ln -match '^\s*approval_policy\s*=') { continue }
         if ($ln -match '^\s*sandbox_mode\s*=') { continue }
         if ($ln -match '^\s*model_reasoning_effort\s*=') { continue }
         if ($ln -match '^\s*plan_mode_reasoning_effort\s*=') { continue }
         if ($ln -match '^\s*agents\.default_subagent_reasoning_effort\s*=') { continue }
-        if ($ln -match '^\s*project_doc_fallback_filenames\s*=\s*\["CLAUDE\.md"') { continue }
+        if ($ln -match '^\s*project_doc_fallback_filenames\s*=') { continue }
+        if ($ln -match '^\s*agents\.default_subagent_model\s*=') { continue }
+        if ($ln -match '^\s*project_doc_max_bytes\s*=') { continue }
+        if ($ln -match '^\s*project_root_markers\s*=') { continue }
+        if ($ln -match '^\s*memories\s*=') { continue }
         if ($ln -match '^\s*\[\s*features\s*\]\s*$') { continue }
-        if ($ln -match '^\s*guardian_approval\s*=\s*false') { continue }
-        if ($ln -match '^\s*write_stdin_approval\s*=\s*false') { continue }
-        if ($ln -match '^\s*default_mode_request_user_input\s*=\s*false') { continue }
-        if ($ln -match '^\s*exec_permission_approvals\s*=\s*false') { continue }
-        if ($ln -match '^\s*use_agent_identity\s*=\s*false') { continue }
+        if ($ln -match '^\s*guardian_approval\s*=') { continue }
+        if ($ln -match '^\s*write_stdin_approval\s*=') { continue }
+        if ($ln -match '^\s*default_mode_request_user_input\s*=') { continue }
+        if ($ln -match '^\s*exec_permission_approvals\s*=') { continue }
+        if ($ln -match '^\s*use_agent_identity\s*=') { continue }
+        if ($ln -match '^\s*omit_skill_descriptions\s*=') { continue }
         # 官方直连：摘除中转 provider
         if ($CodexOfficial) {
             if ($ln -match '^\s*model_provider\s*=') { continue }
@@ -525,7 +534,6 @@ if (Test-Path -LiteralPath $config) {
             }
             if ($ln -match '^\s*(base_url|env_key|wire_api|experimental_bearer_token|requires_openai_auth|name)\s*=') { continue }
         }
-        if ($null -eq $userDev -and $ln -match '^\s*developer_instructions\s*=\s*"(.+)"\s*$') { $userDev = $Matches[1]; continue }
         $out.Add($ln)
     }
     $insertIdx = $out.Count

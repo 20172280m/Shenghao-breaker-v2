@@ -129,6 +129,16 @@ def is_admin():
 
 
 def run_as_admin():
+    # 自提权重启前，清除 PyInstaller onefile 引导程序继承的父进程 PID 环境变量。
+    # 否则新实例会继承指向「已退出父进程」的 _PYI_ONEFILE_PARENT_PID，
+    # 触发 PyInstaller >=6.22.1 的安全校验弹窗：
+    #   Security validation failure: invalid originating onefile parent process (PID not found)!
+    # 用 SetEnvironmentVariableW 清除真实环境块（ShellExecuteW 读取的是进程环境块，非 os.environ 副本）。
+    _kernel32 = ctypes.windll.kernel32
+    for k in ("_PYI_ONEFILE_PARENT_PID", "_PYI_ONEFILE_PARENT_PROC"):
+        _kernel32.SetEnvironmentVariableW(k, None)
+        if k in os.environ:
+            del os.environ[k]
     if getattr(sys, "frozen", False):
         ret = ctypes.windll.shell32.ShellExecuteW(
             None, "runas", sys.executable, None, None, 1

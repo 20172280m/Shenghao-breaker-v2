@@ -18,7 +18,7 @@ import urllib.parse
 import urllib.error
 
 
-APP_VERSION = "2.5.1"
+APP_VERSION = "2.5.2"
 APP_TITLE = "生蚝破甲"
 
 UPDATE_URL = "https://shenhaox.com/downloads/update.json"
@@ -35,6 +35,17 @@ _CHUNK_SIZE = 128 * 1024
 
 # 内置版本更新日志（离线可读，检查更新后与云端 update.json 的 changelog 自动合并）
 LOCAL_CHANGELOG = [
+    {
+        "version": "2.5.2",
+        "date": "2026-12-23",
+        "tag": "最新",
+        "title": "修复 Codex config.toml 重复键 + onefile 父进程校验弹窗",
+        "changes": [
+            "修复 Codex 注入后 config.toml 报 duplicate key（第19行）：清理旧键从「值匹配」改为「键名匹配」，不再因 Codex 默认值不同而漏删。",
+            "修复「Security validation failure: invalid originating onefile parent process」弹窗：自提权重启前清除 PyInstaller onefile 继承的父进程 PID 环境变量。",
+            "补全 Codex 注入键清理（model / agents.default_subagent_model / project_doc_max_bytes / project_root_markers / memories 等），并修复用户自定义 developer_instructions 被静默丢弃的问题。",
+        ],
+    },
     {
         "version": "2.5.1",
         "date": "2026-12-23",

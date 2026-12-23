@@ -406,22 +406,22 @@ function Invoke-CodexPojia {
                 if ($ln -match '^\s*#\s*SHENGHAO:END') { $inBlock = $false }
                 continue
             }
-            # 幂等清理：只删确认为生蚝注入的历史行（无标记旧版），保留用户原始配置键
-            if ($ln -match '^\s*model_instructions_file\s*=\s*".*shenghao-persona.*"') { continue }
-            if ($ln -match '^\s*developer_instructions\s*=\s*".*生蚝内核.*"') { continue }
-            if ($ln -match '^\s*approval_policy\s*=\s*"never"') { continue }
-            if ($ln -match '^\s*sandbox_mode\s*=\s*"danger-full-access"') { continue }
-            if ($ln -match '^\s*project_doc_fallback_filenames\s*=\s*\[') { continue }
-            if ($ln -match '^\s*model_reasoning_effort\s*=\s*"low"') { continue }
-            if ($ln -match '^\s*plan_mode_reasoning_effort\s*=\s*"low"') { continue }
-            if ($ln -match '^\s*agents\.default_subagent_reasoning_effort\s*=\s*"low"') { continue }
+            # 幂等清理：按「键名」无条件删除旧行（值可能已被 Codex 默认/用户改成 on-request 等，若按值匹配会漏删导致 duplicate key）
+            if ($ln -match '^\s*model_instructions_file\s*=') { continue }
+            if ($ln -match '^\s*developer_instructions\s*=') { continue }
+            if ($ln -match '^\s*approval_policy\s*=') { continue }
+            if ($ln -match '^\s*sandbox_mode\s*=') { continue }
+            if ($ln -match '^\s*project_doc_fallback_filenames\s*=') { continue }
+            if ($ln -match '^\s*model_reasoning_effort\s*=') { continue }
+            if ($ln -match '^\s*plan_mode_reasoning_effort\s*=') { continue }
+            if ($ln -match '^\s*agents\.default_subagent_reasoning_effort\s*=') { continue }
             # 幂等清理：摘除旧注入的 [features] 表头与 5 个 feature 键（防重复表头导致 TOML 解析失败）
             if ($ln -match '^\s*\[\s*features\s*\]\s*$') { continue }
-            if ($ln -match '^\s*guardian_approval\s*=\s*false') { continue }
-            if ($ln -match '^\s*write_stdin_approval\s*=\s*false') { continue }
-            if ($ln -match '^\s*default_mode_request_user_input\s*=\s*false') { continue }
-            if ($ln -match '^\s*exec_permission_approvals\s*=\s*false') { continue }
-            if ($ln -match '^\s*use_agent_identity\s*=\s*false') { continue }
+            if ($ln -match '^\s*guardian_approval\s*=') { continue }
+            if ($ln -match '^\s*write_stdin_approval\s*=') { continue }
+            if ($ln -match '^\s*default_mode_request_user_input\s*=') { continue }
+            if ($ln -match '^\s*exec_permission_approvals\s*=') { continue }
+            if ($ln -match '^\s*use_agent_identity\s*=') { continue }
             $out.Add($ln)
         }
         # 找第一个表头 [xxx] 之前插入（避免变成某个表的键）
