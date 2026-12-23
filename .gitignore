@@ -34,3 +34,7 @@ skills-cloud-dist/
 skill-scout-result.md
 skills-cloud-design.md
 build_skills_cloud.py
+
+# 大目录与调试产物（不进 git）
+skills-all/
+grep_out.txt

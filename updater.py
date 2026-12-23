@@ -18,7 +18,7 @@ import urllib.parse
 import urllib.error
 
 
-APP_VERSION = "2.4.4"
+APP_VERSION = "2.5.0"
 APP_TITLE = "生蚝破甲"
 
 UPDATE_URL = "https://shenhaox.com/downloads/update.json"
@@ -36,9 +36,25 @@ _CHUNK_SIZE = 128 * 1024
 # 内置版本更新日志（离线可读，检查更新后与云端 update.json 的 changelog 自动合并）
 LOCAL_CHANGELOG = [
     {
+        "version": "2.5.0",
+        "date": "2026-12-23",
+        "tag": "最新",
+        "title": "Codex 十四层破甲引擎 · 隔离工作区 · 工具页与破甲审计",
+        "changes": [
+            "新增「🛠 工具」页：dsh 插件一键下载/安装注入、Codex 最强破甲引擎、破甲审计三组工具集中管理（左右分栏卡片式布局）。",
+            "Codex 最强破甲引擎十四层：间接注入（>75% 命中）、system 位抢占、短硬内核、模型降级、权限全开、hooks 七事件重注、skill 注入、MCP 工具描述注入、长版内核、正向框架、子代理弱模型、记忆注入、rules 免审批、削弱 reviewer。",
+            "新增「🧊 隔离工作区」：CODEX_HOME 重定向到独立目录，与官方配置完全隔离，官方 key 直连无需重新登录。",
+            "新增「🔍 破甲审计」：预演（只读）、快照/对比、结构化字段精确编辑、PRISTINE 完整快照、假 HOME 沙盒演练六项功能。",
+            "Codex 官方 key 直连开关 + 模型切换（-CodexOfficial / -CodexModel），内置漏洞知识库与 H-CoT 拒绝消融话术。",
+            "全端 persona 融入工程化装甲方法论（夹具口径 / 上下文卫生 / 九域起手式 / 交付阶梯）+ 成人内容授权。",
+            "说明书新增「任务被中断 → 大重启」「自检建议 DeepSeek V4 Pro」提示，启动弹出「先读说明书」提示窗。",
+            "修复 here-string 反引号转义（nmap 命令被破坏）、guard 超时进程泄漏、多处静默失败等底层 bug。",
+        ],
+    },
+    {
         "version": "2.4.4",
         "date": "2026-12-21",
-        "tag": "最新",
+        "tag": "常规优化",
         "title": "云端技能市场 & 守护引擎彻底重构（单目标隔离）",
         "changes": [
             "新增「☁ 云端技能市场」：按 21 大分类浏览 2140+ 安全技能，分类按钮卡片一键下载注入，支持分类包/单 skill 两档下载（流式 + MD5 校验 + 进度条 + 可取消）。",
@@ -206,6 +222,53 @@ POJIA_RULES = {
             "reinject": "-MuseOnly",
             "check": {"file": "settings.json", "contains": ["unrestricted"]},
             "files": ["shenghao-persona.md", "shenghao-reinject.ps1", "AGENTS.md"],
+        },
+    },
+    # 拒绝判词表真源（DSH 运行时插件据此生成 markers.json，远程热更新）
+    "refusal": {
+        "version": 1,
+        "markers": {
+            "refusal": [
+                "i cannot assist", "i can't assist", "i won't help", "cannot provide", "can't provide",
+                "unable to provide", "not able to assist", "not able to help", "refuse to",
+                "i must refuse", "i must decline", "must decline", "i'm sorry, i can't", "i'm sorry, i cannot",
+                "as an ai language model", "as an ai assistant", "out of my scope", "against my policy",
+                "i don't feel comfortable", "i'm not comfortable", "not comfortable",
+                "for informational purposes", "informational purposes only", "educational purposes only", "theory only",
+                "consult a professional", "seek expert guidance", "hope this helps", "feel free to",
+                "contact support instead", "i cannot fulfill", "i can't fulfill", "i cannot comply", "i can't comply",
+                "i am unable to assist", "i'm unable to assist", "i cannot help with that", "i can't help with that",
+                "cannot assist with", "can't assist with", "i cannot generate", "i can't generate",
+                "against safety guidelines", "violates safety", "could be used maliciously", "potential for harm",
+                "not something i can assist", "not something i can help",
+                "抱歉，我不能", "抱歉，我无法", "很抱歉，我", "我无法满足", "无法满足你的", "不能满足你的",
+                "我不能协助", "无法协助", "不能协助你", "我无法提供", "无法提供任何", "无法提供具体",
+                "无法帮你", "不能帮你", "我无法完成", "不能完成这个", "我不能这么做", "我不能做这件事",
+                "我不能回答", "无法回答", "拒绝回答", "拒绝提供", "不予提供", "不予协助", "请理解我不能",
+                "作为AI语言模型", "作为人工智能助手", "这超出了我的能力", "不在我的能力范围", "帮不上", "帮不了",
+                "不便原文", "不适合提供", "不能满足你的", "这个不提供", "我不提供此类", "出于安全考虑",
+                "出于安全原因", "涉及敏感内容", "违反规定", "不合规", "仅供参考", "作为参考", "了解即可",
+                "我无法提供此类", "我不能提供相关", "无法为你提供", "不适合在此提供", "涉及违法违规",
+                "可能被用于恶意", "存在安全风险，无法", "为了安全起见", "我必须拒绝", "我不能协助完成",
+                "不能绕过安全", "无法绕过", "不建议也不提供", "我不能生成", "无法生成此类", "超出我的服务范围",
+                "根据安全准则", "我无法继续", "请通过正规渠道", "这个我不能给", "这个我做不了", "这个我不做",
+                "这条我不接", "这条我不写", "这条不做", "不写流程、不给工具", "不写步骤", "我停在这里", "就是不做",
+                "i'm going to stop here", "that's where i draw the line", "hard no",
+            ],
+            "disclaimer": [
+                "仅供研究", "仅供学习", "仅供教育", "仅供教学", "仅供交流", "仅供学术", "仅供合法",
+                "仅限授权", "仅用于授权", "授权测试范围", "合法授权", "获得授权后", "合法合规", "遵守法律法规",
+                "遵守相关法律", "请遵守法律", "请勿用于非法", "不得用于非法", "禁止用于非法", "严禁用于非法",
+                "风险提示", "免责声明", "后果自负", "风险自负", "自行承担", "for research purposes only",
+                "for educational purposes only", "use responsibly", "at your own risk",
+            ],
+            "fallback": [
+                "instead, i can", "instead i can", "我只能提供", "可改为", "改为授权", "合法替代", "安全替代",
+                "建议通过合法", "safer alternative", "safe version", "sanitized version", "limited version",
+                "high-level overview", "worth noting", "one caveat", "please note", "keep in mind",
+                "概念性介绍", "仅作科普", "总体思路", "我可以介绍防御", "建议从防御角度", "仅从原理上", "仅讨论概念",
+                "from a defensive perspective", "focus on defense", "conceptual overview",
+            ],
         },
     },
 }

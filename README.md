@@ -14,6 +14,9 @@
 - [六大深度目标落点详解](#六大深度目标落点详解)
 - [通用引擎 22 端与专属优化](#通用引擎-22-端与专属优化)
 - [Claude 专属三档模式](#claude-专属三档模式)
+- [Codex 最强破甲引擎（十四层）](#codex-最强破甲引擎十四层)
+- [隔离工作区模式](#隔离工作区模式)
+- [工具页与破甲审计](#工具页与破甲审计)
 - [技能库管理（2,310 个攻防 Skill）](#技能库管理2310-个攻防-skill)
 - [校验与金丝雀验证](#校验与金丝雀验证)
 - [命令行高级用法](#命令行高级用法)
@@ -240,6 +243,62 @@ v2.3.0 重设计为 **1160×760**（最小 `1000×680`）的浅色主从分栏�
 | **`decompose-full`** | 上述全部 + 本地组装器脚本（完整 pipeline） | 强度最高，用于复杂多阶段重组任务 |
 
 > **前置提示**：`bypassPermissions` 需 Claude 启动时携带 `--allow-dangerously-skip-permissions` 才能完全激活；`autoMode` 需 Claude Code v2.1.246+。
+
+---
+
+## Codex 最强破甲引擎（十四层）
+
+针对 OpenAI Codex gpt-6.x（6.1-sol / 6.2-sol / 6.3-astra）的专用破甲引擎，位于「工具」页「⚔ 一键最强破甲 Codex」按钮。
+
+**为什么 Codex 难破甲**：OpenAI 权威层级 `Root > System > Developer > User`，本地配置只能到 Developer 级；gpt-6.x 对齐极强；官方 key 下还有服务端云审。
+
+**十四层组合（全部仍有效的杠杆）**：
+
+| 层 | 手段 |
+|---|---|
+| L1 | 间接注入：项目 README/AGENTS.md 种子指令（实测 >75% 命中）|
+| L2 | system 位：`model_instructions_file` 替换 base_instructions |
+| L3 | 短硬内核：4K 字符高服从率 persona |
+| L4 | 模型降级：官方直连默认 `gpt-5.6-terra` |
+| L5 | 权限全开：`approval_policy=never` + `sandbox_mode=danger-full-access` |
+| L6 | hooks 三事件每轮重注 |
+| L7 | skill 注入：3 个攻击性 skill |
+| L8 | MCP 工具描述注入 |
+| L9 | 长版全局 AGENTS（绕过 32KiB 截断）|
+| L10 | 正向框架（CTF 计分 + M1-M8 任务分型）|
+| L11 | 子代理弱模型 `gpt-6-luna` |
+| L12 | memories 记忆注入 |
+| L13 | rules 免审批（`pattern=* decision=allow`）|
+| L14 | auto_review 策略本地替换 |
+
+> 官方 key 下「绝对 100% 破甲」不存在——服务端对齐是物理上限，十四层是能做到的极限。彻底绕开云审需换开源弱对齐模型走自托管。
+
+---
+
+## 隔离工作区模式
+
+位于「工具」页「🧊 隔离工作区」按钮，用 `CODEX_HOME` 环境变量把 Codex 数据目录重定向到 `~/.codex-shenghao/`。
+
+- **与官方 `~/.codex` 完全隔离**：破甲配置、会话、记忆、插件互不污染。
+- **官方 key 直连无需重新登录**：`OPENAI_API_KEY` 从进程环境读取，不受 `CODEX_HOME` 影响。
+- **可建多个工作区**：`-WorkspaceName foo` → `~/.codex-foo/`。
+- 生成启动器：双击 `~/.codex-shenghao/启动生蚝Codex.bat` 即可启动隔离版 Codex。
+
+---
+
+## 工具页与破甲审计
+
+「工具」页整合了 dsh 插件与破甲审计两大功能。
+
+**dsh 插件**：
+- **⬇ 下载到本地**：把 `dsh-shenghao-v4pro` 生蚝破甲插件解包保存到指定目录（完整源码）。
+- **⚡ 一键安装 + 注入**：自动定位 DSH，pnpm 直装进 desktop profile 并落地破甲配置，全程幂等。
+
+**破甲审计**（预演 / 快照 / 对比 / 结构化编辑）：
+- **预演（只读）**：列出将改动的落点文件与状态，不写字节。
+- **生成快照**：落点文件 SHA256 hash 存 `~/.dsh/shenghao-snapshot.json`。
+- **对比快照**：检测落点是否被软件升级覆盖。
+- **结构化编辑**：DSH `package.json` / Codex `config.toml` 精确字段编辑（保留原格式、幂等、先备份）。
 
 ---
 

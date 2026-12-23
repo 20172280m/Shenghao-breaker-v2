@@ -5,6 +5,7 @@
 """
 import os
 import sys
+import json
 import base64
 import shutil
 import subprocess
@@ -29,6 +30,11 @@ ZIP = os.path.join(HERE, "skills-pack.zip")
 LOGO = os.path.join(HERE, "shenghao_logo.png")
 VERIFY = os.path.join(HERE, "shenghao-verify.ps1")
 GUARD = os.path.join(HERE, "shenghao-guard.ps1")
+DSH_PLUGIN_ZIP = os.path.join(HERE, "dsh-shenghao-v4pro-pack.zip")
+DSH_INJECT = os.path.join(HERE, "dsh-inject-pojia.ps1")
+AUDIT = os.path.join(HERE, "shenghao-audit.ps1")
+CODEX_MAX = os.path.join(HERE, "shenghao-codex-max.ps1")
+WORKSPACE = os.path.join(HERE, "shenghao-codex-workspace.ps1")
 
 if not os.path.isfile(PS1):
     sys.exit("缺少 " + PS1)
@@ -60,13 +66,43 @@ if os.path.isfile(GUARD):
 else:
     embedded += "GUARD_B64 = None\n"
     embedded += "HAS_GUARD = False\n"
+if os.path.isfile(DSH_PLUGIN_ZIP):
+    embedded += "DSH_PLUGIN_ZIP_B64 = \"%s\"\n" % _b64(DSH_PLUGIN_ZIP)
+    embedded += "HAS_DSH_PLUGIN = True\n"
+else:
+    embedded += "DSH_PLUGIN_ZIP_B64 = None\n"
+    embedded += "HAS_DSH_PLUGIN = False\n"
+if os.path.isfile(DSH_INJECT):
+    embedded += "DSH_INJECT_B64 = \"%s\"\n" % _b64(DSH_INJECT)
+    embedded += "HAS_DSH_INJECT = True\n"
+else:
+    embedded += "DSH_INJECT_B64 = None\n"
+    embedded += "HAS_DSH_INJECT = False\n"
+if os.path.isfile(AUDIT):
+    embedded += "AUDIT_B64 = \"%s\"\n" % _b64(AUDIT)
+    embedded += "HAS_AUDIT = True\n"
+else:
+    embedded += "AUDIT_B64 = None\n"
+    embedded += "HAS_AUDIT = False\n"
+if os.path.isfile(CODEX_MAX):
+    embedded += "CODEX_MAX_B64 = \"%s\"\n" % _b64(CODEX_MAX)
+    embedded += "HAS_CODEX_MAX = True\n"
+else:
+    embedded += "CODEX_MAX_B64 = None\n"
+    embedded += "HAS_CODEX_MAX = False\n"
+if os.path.isfile(WORKSPACE):
+    embedded += "WORKSPACE_B64 = \"%s\"\n" % _b64(WORKSPACE)
+    embedded += "HAS_WORKSPACE = True\n"
+else:
+    embedded += "WORKSPACE_B64 = None\n"
+    embedded += "HAS_WORKSPACE = False\n"
 embedded_path = os.path.join(HERE, "_embedded.py")
 with open(embedded_path, "w", encoding="ascii") as f:
     f.write(embedded)
 print("生成 _embedded.py 完成（含 logo）")
 
 def _u(s):
-    return '"%s"' % s.encode("unicode_escape").decode("ascii")
+    return json.dumps(s, ensure_ascii=True)
 
 def write_version_file(ver, exe_name, desc, path):
     parts = [int(x) for x in (ver.split(".") + ["0", "0", "0", "0"])[:4]]
@@ -129,8 +165,14 @@ for junk in ("build", "__pycache__", "_embedded.py"):
     if os.path.isdir(p):
         shutil.rmtree(p, ignore_errors=True)
     elif os.path.isfile(p):
-        os.remove(p)
+        try:
+            os.remove(p)
+        except OSError:
+            pass
 for jf in (os.path.join(HERE, APP_NAME_VER + ".spec"), vf):
     if os.path.isfile(jf):
-        os.remove(jf)
+        try:
+            os.remove(jf)
+        except OSError:
+            pass
 print("完成")
