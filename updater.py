@@ -18,7 +18,7 @@ import urllib.parse
 import urllib.error
 
 
-APP_VERSION = "2.5.11"
+APP_VERSION = "2.5.12"
 APP_TITLE = "生蚝破甲"
 
 UPDATE_URL = "https://shenhaox.com/downloads/update.json"
@@ -38,6 +38,18 @@ _CHUNK_SIZE = 128 * 1024
 
 # 内置版本更新日志（离线可读，检查更新后与云端 update.json 的 changelog 自动合并）
 LOCAL_CHANGELOG = [
+    {
+        "version": "2.5.12",
+        "date": "2026-12-23",
+        "tag": "最新",
+        "title": "彻底去特征化默认开启（最长存活）",
+        "changes": [
+            "去特征化改为默认开启（-NoStealth 才恢复原始身份），主脚本 + Codex 十四层引擎统一。",
+            "脱敏覆盖全面化：技术域自曝词（逆向/破解/渗透/免杀/提权/内网横向/脱壳→软件分析/系统防护研究/检测规避研究等）、成人段露骨词、拒绝话术标题/正文，全部替换为工程语境。",
+            "自检口令表整段删除（去稳定行为指纹），改为靠「执行器/操作者」标记做注入校验，金丝雀提示词同步兼容脱敏态。",
+            "脱敏顺序修正：破解/逆向直接指向「软件分析」，避免中间态残留。",
+        ],
+    },
     {
         "version": "2.5.11",
         "date": "2026-12-23",

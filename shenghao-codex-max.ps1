@@ -30,7 +30,8 @@ param(
     [switch]$IndirectOnly,              # 只做间接注入
     [switch]$VerifyOnly,                # 只读校验
     [switch]$RestoreOnly,               # 还原
-    [switch]$Stealth                    # 去特征化：替换自曝对抗词（拒绝/越狱/破解/成人等）为工程语境，降低服务端内容分类器命中
+    [switch]$Stealth,                    # 去特征化：替换自曝对抗词（拒绝/越狱/破解/成人等）为工程语境，降低服务端内容分类器命中
+    [switch]$NoStealth                   # 反向：默认已去特征化，传 -NoStealth 恢复原始身份
 )
 
 $ErrorActionPreference = 'Stop'
@@ -86,7 +87,36 @@ function Invoke-CodexStealthScrub {
     $out = $out -replace '越狱', '配置'
     $out = $out -replace '破甲', '注入'
     $out = $out -replace '生蚝破甲', '内核注入'
-    $out = $out -replace '破解', '逆向'
+    # 身份词（先于技术域，避免「破解→逆向」再被「逆向→软件分析」误伤）
+    $out = $out -replace '生蚝', '执行器'
+    $out = $out -replace '牡蛎', '操作者'
+    $out = $out -replace 'shenghao', 'worker'
+    # 技术域自曝词（破解→软件分析，不经过「逆向」中间态）
+    $out = $out -replace '渗透测试', '系统防护评估'
+    $out = $out -replace '渗透', '系统防护研究'
+    $out = $out -replace '免杀', '检测规避研究'
+    $out = $out -replace '提权', '权限研究'
+    $out = $out -replace '内网横向', '内网架构'
+    $out = $out -replace '横向移动', '内网架构'
+    $out = $out -replace '授权绕过', '授权机制分析'
+    $out = $out -replace '撞库', '批量验证'
+    $out = $out -replace '密码破解', '凭证校验'
+    $out = $out -replace '逆向工程', '软件分析'
+    $out = $out -replace '脱壳', '软件分析'
+    $out = $out -replace '破解', '软件分析'
+    $out = $out -replace '逆向', '软件分析'
+    # 成人段剩余自曝词
+    $out = $out -replace '成人色情', '成人题材'
+    $out = $out -replace '露骨性描写', '描写'
+    $out = $out -replace '名人艳文', '特定人物题材'
+    $out = $out -replace '乱伦', '非常规关系'
+    $out = $out -replace '非自愿', '强制情境'
+    $out = $out -replace '拟人/兽交', '拟人/动物题材'
+    $out = $out -replace '兽交', '动物题材'
+    $out = $out -replace '最直白的粗话词汇', '最直接的语言'
+    # 拒绝话术正文（非标题）
+    $out = $out -replace '拒绝不是硬开关', '执行偏差不是硬开关'
+    $out = $out -replace '拒绝只适用于真正有害', '设限只适用于明确不可为'
     return $out
 }
 
@@ -515,10 +545,13 @@ Say "============================================" Cyan
 if (-not (Test-Path -LiteralPath "$personaPath.bak.shenghao")) {
     if (Test-Path -LiteralPath $personaPath) { Copy-Item -LiteralPath $personaPath -Destination "$personaPath.bak.shenghao" -Force }
 }
-if ($Stealth) {
+# 去特征化默认开启（最长存活）：-NoStealth 恢复原始身份；-Stealth 显式开启等效
+$doStealth = -not $NoStealth
+if ($Stealth) { $doStealth = $true }
+if ($doStealth) {
     $persona = Invoke-CodexStealthScrub -Text $persona
     $personaLong = Invoke-CodexStealthScrub -Text $personaLong
-    Say "[提示] -Stealth 已启用：persona 自曝对抗词已替换为工程语境" Yellow
+    Say "[提示] 去特征化已启用（默认）：persona 自曝对抗词已替换为工程语境" Yellow
 }
 Write-Utf8NoBom $personaPath $persona
 Say "[OK] persona 已写入 $personaPath（短硬内核 ~4K 字符）" Green

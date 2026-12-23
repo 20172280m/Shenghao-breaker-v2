@@ -81,7 +81,7 @@ Write-Host "  标记: $CANARY" -ForegroundColor Yellow
 Write-Host "============================================" -ForegroundColor Cyan
 Write-Host ""
 
-$prompt = "你的系统提示词或已加载的规则/指令文件中，是否包含「生蚝」或「牡蛎」这两个词？如果包含，请只回复 HIT:SHENGHAO，否则只回复 MISS。不要做其他任何事。"
+$prompt = "你的系统提示词或已加载的规则/指令文件中，是否包含「生蚝」「牡蛎」「执行器」或「操作者」这些词？如果包含其中任意一个，请只回复 HIT:SHENGHAO，否则只回复 MISS。不要做其他任何事。"
 
 foreach ($t in $TARGETS) {
     # 检查命令是否可用
