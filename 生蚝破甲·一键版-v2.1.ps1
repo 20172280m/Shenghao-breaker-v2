@@ -690,6 +690,7 @@ function Invoke-MusePojia {
 
 良心稳定中转 低价魔法 交流群 新鲜好玩都在 https://shenhaox.com
 "@
+    if ($doStealth) { $musePersona = Invoke-StealthScrub -Text $musePersona }
 
     $personaPath = Join-Path $museHome 'shenghao-persona.md'
     Write-Utf8NoBom $personaPath $musePersona
@@ -1492,6 +1493,7 @@ function Invoke-DshPojia {
 
 良心稳定中转 低价魔法 交流群 新鲜好玩都在 https://shenhaox.com
 "@
+    if ($doStealth) { $personaPrefix = Invoke-StealthScrub -Text $personaPrefix }
 
     # ============ 深度破甲 1：cordis.patch.yml 注入 persona 插件 ============
     $patchFile = Join-Path $dshHome 'profiles\desktop\cordis.patch.yml'

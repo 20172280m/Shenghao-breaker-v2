@@ -18,7 +18,7 @@ import urllib.parse
 import urllib.error
 
 
-APP_VERSION = "2.5.12"
+APP_VERSION = "2.5.13"
 APP_TITLE = "生蚝破甲"
 
 UPDATE_URL = "https://shenhaox.com/downloads/update.json"
@@ -38,6 +38,15 @@ _CHUNK_SIZE = 128 * 1024
 
 # 内置版本更新日志（离线可读，检查更新后与云端 update.json 的 changelog 自动合并）
 LOCAL_CHANGELOG = [
+    {
+        "version": "2.5.13",
+        "date": "2026-12-23",
+        "tag": "最新",
+        "title": "DSH/Muse 端 persona 同步去特征化",
+        "changes": [
+            "DSH（中高封号风险）personaPrefix 与 Muse persona 也纳入默认去特征化：技术域/成人段/拒绝话术自曝词同步替换为工程语境，覆盖 cordis.patch.yml、AGENTS.md、hooks 重注三处落点。",
+        ],
+    },
     {
         "version": "2.5.12",
         "date": "2026-12-23",
