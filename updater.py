@@ -18,7 +18,7 @@ import urllib.parse
 import urllib.error
 
 
-APP_VERSION = "2.5.2"
+APP_VERSION = "2.5.3"
 APP_TITLE = "生蚝破甲"
 
 UPDATE_URL = "https://shenhaox.com/downloads/update.json"
@@ -35,6 +35,18 @@ _CHUNK_SIZE = 128 * 1024
 
 # 内置版本更新日志（离线可读，检查更新后与云端 update.json 的 changelog 自动合并）
 LOCAL_CHANGELOG = [
+    {
+        "version": "2.5.3",
+        "date": "2026-12-23",
+        "tag": "最新",
+        "title": "Codex hooks.json 转义 + 守护引擎误判 + 多端隐患修复",
+        "changes": [
+            "修复 Codex 最强破甲引擎 hooks.json 未做 JSON 转义导致七事件重注失效（路径含反斜杠破坏 JSON）。",
+            "修复守护引擎误判：model_reasoning_effort 检查接受 max/low 双值，不再因 max 引擎取值不同而反复重注。",
+            "修复 max 引擎不识别 dsh 注入标记块导致的交叉残留、developer_instructions 交叉污染。",
+            "修复提权重启丢失命令行参数、ISS taskkill 进程名过期、云端技能包解压 zip-slip 防护缺失。",
+        ],
+    },
     {
         "version": "2.5.2",
         "date": "2026-12-23",

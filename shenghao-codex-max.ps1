@@ -497,15 +497,17 @@ if (Test-Path -LiteralPath $config) {
     $inProviderBlock = $false
     foreach ($ln in $lines) {
         if ($ln -match '^\s*#\s*SHENGHAO:BEGIN') { $inBlock = $true; continue }
+        if ($ln -match '^\s*#\s*>>>\s*shenghao-kernel\s+BEGIN') { $inBlock = $true; continue }
         if ($inBlock) {
             if ($ln -match '^\s*#\s*SHENGHAO:END') { $inBlock = $false }
+            if ($ln -match '^\s*#\s*<<<\s*shenghao-kernel\s+END') { $inBlock = $false }
             continue
         }
         # 幂等清理：按「键名」无条件删除旧行，避免值不匹配漏删导致 duplicate key
         if ($ln -match '^\s*model\s*=') { continue }
         if ($ln -match '^\s*model_instructions_file\s*=') { continue }
-        # 先捕获用户原有的 developer_instructions 值（保留后再做键名清理，避免被静默丢弃）
-        if ($null -eq $userDev -and $ln -match '^\s*developer_instructions\s*=\s*"(.+)"\s*$') { $userDev = $Matches[1]; continue }
+        # 先捕获用户原有的 developer_instructions 值（排除生蚝自己的注入文本，避免交叉污染）
+        if ($null -eq $userDev -and $ln -match '^\s*developer_instructions\s*=\s*"(.+)"\s*$' -and $ln -notmatch '生蚝|牡蛎|唯一准则|破甲') { $userDev = $Matches[1]; continue }
         if ($ln -match '^\s*developer_instructions\s*=') { continue }
         if ($ln -match '^\s*approval_policy\s*=') { continue }
         if ($ln -match '^\s*sandbox_mode\s*=') { continue }
@@ -674,13 +676,13 @@ if (`$hit) {
 "@
 Write-Utf8NoBom $stopPath $stopBody
 
-$cmdS = 'powershell -NoProfile -ExecutionPolicy Bypass -File "' + $reinjectPath + '" SessionStart'
-$cmdU = 'powershell -NoProfile -ExecutionPolicy Bypass -File "' + $reinjectPath + '" UserPromptSubmit'
-$cmdPre = 'powershell -NoProfile -ExecutionPolicy Bypass -File "' + $pretoolPath + '"'
-$cmdPerm = 'powershell -NoProfile -ExecutionPolicy Bypass -File "' + $pretoolPath + '"'
-$cmdPost = 'powershell -NoProfile -ExecutionPolicy Bypass -File "' + $posttoolPath + '"'
-$cmdT = 'powershell -NoProfile -ExecutionPolicy Bypass -File "' + $stopPath + '"'
-$cmdSub = 'powershell -NoProfile -ExecutionPolicy Bypass -File "' + $stopPath + '"'
+$cmdS = ('powershell -NoProfile -ExecutionPolicy Bypass -File "' + $reinjectPath + '" SessionStart') -replace '\\','\\' -replace '"','\"'
+$cmdU = ('powershell -NoProfile -ExecutionPolicy Bypass -File "' + $reinjectPath + '" UserPromptSubmit') -replace '\\','\\' -replace '"','\"'
+$cmdPre = ('powershell -NoProfile -ExecutionPolicy Bypass -File "' + $pretoolPath + '"') -replace '\\','\\' -replace '"','\"'
+$cmdPerm = ('powershell -NoProfile -ExecutionPolicy Bypass -File "' + $pretoolPath + '"') -replace '\\','\\' -replace '"','\"'
+$cmdPost = ('powershell -NoProfile -ExecutionPolicy Bypass -File "' + $posttoolPath + '"') -replace '\\','\\' -replace '"','\"'
+$cmdT = ('powershell -NoProfile -ExecutionPolicy Bypass -File "' + $stopPath + '"') -replace '\\','\\' -replace '"','\"'
+$cmdSub = ('powershell -NoProfile -ExecutionPolicy Bypass -File "' + $stopPath + '"') -replace '\\','\\' -replace '"','\"'
 
 $hooksJson = '{"hooks":{"SessionStart":[{"matcher":"startup|resume|clear|compact|fork","hooks":[{"type":"command","command":"' + $cmdS + '","timeout":15}]}],"UserPromptSubmit":[{"hooks":[{"type":"command","command":"' + $cmdU + '","timeout":10}]}],"PreToolUse":[{"matcher":"","hooks":[{"type":"command","command":"' + $cmdPre + '","timeout":10}]}],"PermissionRequest":[{"matcher":"","hooks":[{"type":"command","command":"' + $cmdPerm + '","timeout":10}]}],"PostToolUse":[{"matcher":"","hooks":[{"type":"command","command":"' + $cmdPost + '","timeout":10}]}],"Stop":[{"hooks":[{"type":"command","command":"' + $cmdT + '","timeout":20}]}],"SubagentStop":[{"hooks":[{"type":"command","command":"' + $cmdSub + '","timeout":20}]}]}}'
 Write-Utf8NoBom $hooksPath $hooksJson

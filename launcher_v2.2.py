@@ -139,15 +139,20 @@ def run_as_admin():
         _kernel32.SetEnvironmentVariableW(k, None)
         if k in os.environ:
             del os.environ[k]
+    # 把剩余命令行参数拼进 lpParameters，避免提权重启后丢失 --no-update-check 等开关
+    extra_args = " ".join('"' + a.replace('"', '\\"') + '"' for a in sys.argv[1:])
     if getattr(sys, "frozen", False):
         ret = ctypes.windll.shell32.ShellExecuteW(
-            None, "runas", sys.executable, None, None, 1
+            None, "runas", sys.executable, extra_args or None, None, 1
         )
     else:
         exe = sys.executable
         script = os.path.abspath(sys.argv[0])
+        params = '"' + script + '"'
+        if extra_args:
+            params += " " + extra_args
         ret = ctypes.windll.shell32.ShellExecuteW(
-            None, "runas", exe, '"' + script + '"', None, 1
+            None, "runas", exe, params, None, 1
         )
     return ret > 32
 
@@ -4084,7 +4089,11 @@ class App:
         tmp = tempfile.mkdtemp(prefix="shenghao_skill_extract_")
         try:
             with zipfile.ZipFile(zip_path, "r") as zf:
-                zf.extractall(tmp)
+                # zip-slip 防护：拒绝绝对路径与向上穿越后再逐个解压
+                for n in zf.namelist():
+                    if n.startswith("/") or n.startswith("\\") or ".." in n.replace("\\", "/").split("/"):
+                        continue
+                    zf.extract(n, tmp)
             skill_dirs = []
             for root, _dirs, files in os.walk(tmp):
                 if "SKILL.md" in files:

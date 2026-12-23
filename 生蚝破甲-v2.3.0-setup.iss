@@ -62,10 +62,10 @@ var
 begin
   Result := '';
   Exec(ExpandConstant('{cmd}'),
-    '/c taskkill /f /im "生蚝破甲.exe" /im "生蚝破甲-v2.3.0.exe" /im "生蚝破甲-v2.3.1.exe" /im "生蚝破甲-v2.5.0.exe" >nul 2>&1',
+    '/c taskkill /f /im "生蚝破甲.exe" /im "生蚝破甲-v2.3.0.exe" /im "生蚝破甲-v2.3.1.exe" /im "生蚝破甲-v2.5.0.exe" /im "生蚝破甲-v2.5.1.exe" /im "生蚝破甲-v2.5.2.exe" >nul 2>&1',
     '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
 end;
 
 [UninstallRun]
-Filename: "{cmd}"; Parameters: "/c taskkill /f /im ""生蚝破甲.exe"" /im ""生蚝破甲-v2.3.0.exe"" /im ""生蚝破甲-v2.3.1.exe"" /im ""生蚝破甲-v2.5.0.exe"" >nul 2>&1"; \
+Filename: "{cmd}"; Parameters: "/c taskkill /f /im ""生蚝破甲.exe"" /im ""生蚝破甲-v2.3.0.exe"" /im ""生蚝破甲-v2.3.1.exe"" /im ""生蚝破甲-v2.5.0.exe"" /im ""生蚝破甲-v2.5.1.exe"" /im ""生蚝破甲-v2.5.2.exe"" >nul 2>&1"; \
     Flags: runhidden runascurrentuser waituntilterminated; RunOnceId: "KillPoJia"
