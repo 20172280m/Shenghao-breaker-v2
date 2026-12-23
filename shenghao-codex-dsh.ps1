@@ -696,9 +696,14 @@ plugin-package-inventory-deepseek:
 "@
     if ($setExisting -notmatch 'danger-full-access') {
         if (-not $DryRun) {
-            $newSet = $setExisting.TrimEnd()
-            if ($newSet) { $newSet += "`n`n" }
-            $newSet += $permBlock
+            # 已有 permission: 表则在表内插 defaultPreset，否则追加完整块（避免第二个 permission 表 → YAML duplicate key）
+            if ($setExisting -match '(?m)^\s*permission\s*:') {
+                $newSet = $setExisting -replace '(?m)^(\s*permission\s*:.*)$', "`${1}`n  defaultPreset: danger-full-access"
+            } else {
+                $newSet = $setExisting.TrimEnd()
+                if ($newSet) { $newSet += "`n`n" }
+                $newSet += $permBlock
+            }
             [System.IO.File]::WriteAllText($settingsYaml, $newSet, (New-Object System.Text.UTF8Encoding($false)))
             $setChk = [System.IO.File]::ReadAllText($settingsYaml, [System.Text.Encoding]::UTF8)
             if ($setChk -match 'danger-full-access') {
