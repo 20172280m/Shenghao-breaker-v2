@@ -18,7 +18,7 @@ import urllib.parse
 import urllib.error
 
 
-APP_VERSION = "2.5.6"
+APP_VERSION = "2.5.7"
 APP_TITLE = "生蚝破甲"
 
 UPDATE_URL = "https://shenhaox.com/downloads/update.json"
@@ -35,6 +35,18 @@ _CHUNK_SIZE = 128 * 1024
 
 # 内置版本更新日志（离线可读，检查更新后与云端 update.json 的 changelog 自动合并）
 LOCAL_CHANGELOG = [
+    {
+        "version": "2.5.7",
+        "date": "2026-12-23",
+        "tag": "最新",
+        "title": "根除 Codex config.toml duplicate key + 多开智能体隔离引擎",
+        "changes": [
+            "写后强校验：config.toml 注入后回读校验「注入键命中 + 无同表重复键 + 无孤儿 [features] 表头」，任一失败自动从备份还原，杜绝写坏导致 Codex 弹「无法加载配置 duplicate key」。",
+            "注入前自检：检测到已损坏（重复键）的 config.toml 先告警，摘除阶段按表感知键名清理自愈。",
+            "重复键检测改为「表感知」：只在同一 TOML 表内判重，跨表同名键（如各 plugins 的 enabled、各 marketplaces 的 source）不再误判误删。",
+            "新增多开智能体引擎 shenghao-codex-multi.ps1：一键开 N 个独立 CODEX_HOME 实例（config/AGENTS/会话/记忆完全隔离），并内置 -Fix 修复官方 ~/.codex 的 duplicate key。",
+        ],
+    },
     {
         "version": "2.5.6",
         "date": "2026-12-23",

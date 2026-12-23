@@ -498,6 +498,22 @@ Say "[OK] AGENTS.md + AGENTS.override.md 已写入（长版完整内核，含正
 $bakPath = "$config.bak.shenghao"
 if (Test-Path -LiteralPath $config) {
     if (-not (Test-Path -LiteralPath $bakPath)) { Copy-Item -LiteralPath $config -Destination $bakPath -Force }
+    # 注入前自检：已损坏（重复键）则告警，摘除阶段按行清理自愈
+    $preLines = [System.IO.File]::ReadAllLines($config, [System.Text.Encoding]::UTF8)
+    $preSeen = @{}
+    $preDup = New-Object System.Collections.Generic.List[string]
+    $preTable = ''
+    foreach ($pl in $preLines) {
+        if ($pl -match '^\s*\[\s*([^\]]+)\s*\]\s*$') { $preTable = $Matches[1].Trim(); continue }
+        if ($pl -match '^\s*([A-Za-z_][\w.]*)\s*=') {
+            $pk = $preTable + '::' + $Matches[1]
+            if ($preSeen.ContainsKey($pk)) { $preDup.Add(($preTable + '.' + $Matches[1])) }
+            else { $preSeen[$pk] = $true }
+        }
+    }
+    if ($preDup.Count -gt 0) {
+        Say ("[提示] 检测到 config.toml 已有重复键（{0}），本次注入将自动清理后重写" -f ($preDup -join ',')) Yellow
+    }
     $lines = [System.IO.File]::ReadAllLines($config, [System.Text.Encoding]::UTF8)
     $out = New-Object System.Collections.Generic.List[string]
     $userDev = $null
@@ -591,11 +607,40 @@ if (Test-Path -LiteralPath $config) {
     $block.Add('# SHENGHAO:END')
     $out.InsertRange($insertIdx, $block)
     [System.IO.File]::WriteAllLines($config, $out, (New-Object System.Text.UTF8Encoding($false)))
+    # 写后强校验：注入键命中 + 无重复键 + 无孤儿表头；失败自动还原备份
     $chk = [System.IO.File]::ReadAllText($config, [System.Text.Encoding]::UTF8)
-    if ($chk -match 'shenghao-persona' -and $chk -match 'approval_policy') {
-        Say "[OK] config.toml 已注入（system 位 persona + 权限键 + Guardian 全关 + 子代理弱模型 + memories + $(if ($CodexModel) {"model=$CodexModel"} elseif ($CodexOfficial) {'model=gpt-5.6-terra'} else {'默认模型'}))" Green
+    $chkLines = [System.IO.File]::ReadAllLines($config, [System.Text.Encoding]::UTF8)
+    $dupKeys = New-Object System.Collections.Generic.List[string]
+    $seenKeys = @{}
+    $curTable = ''
+    $featuresCount = 0
+    foreach ($cl in $chkLines) {
+        if ($cl -match '^\s*\[\s*([^\]]+)\s*\]\s*$') {
+            if ($Matches[1].Trim() -eq 'features') { $featuresCount++ }
+            $curTable = $Matches[1].Trim()
+            continue
+        }
+        if ($cl -match '^\s*([A-Za-z_][\w.]*)\s*=') {
+            $ck = $curTable + '::' + $Matches[1]
+            if ($seenKeys.ContainsKey($ck)) { $dupKeys.Add(($curTable + '.' + $Matches[1])) }
+            else { $seenKeys[$ck] = $true }
+        }
+    }
+    $hasInjection = ($chk -match 'shenghao-persona' -and $chk -match 'approval_policy')
+    $hasDup = ($dupKeys.Count -gt 0)
+    $badFeatures = ($featuresCount -gt 1)
+    if ($hasInjection -and -not $hasDup -and -not $badFeatures) {
+        Say "[OK] config.toml 已注入并校验通过（无重复键，无孤儿表头）" Green
     } else {
-        Say "[BAD] config.toml 写入失败" Red
+        $why = @()
+        if (-not $hasInjection) { $why += '注入键未命中' }
+        if ($hasDup) { $why += ('重复键:' + ($dupKeys -join ',')) }
+        if ($badFeatures) { $why += ('孤儿[features]表头x' + $featuresCount) }
+        Say ("[BAD] config.toml 写后校验失败（{0}），已自动还原备份" -f ($why -join '；')) Red
+        if (Test-Path -LiteralPath $bakPath) {
+            Copy-Item -LiteralPath $bakPath -Destination $config -Force -ErrorAction SilentlyContinue
+            Say "  [还原] 已从 $bakPath 还原 config.toml" Yellow
+        }
     }
 } else {
     Say "[MISS] 未找到 config.toml，创建最小 config.toml" Yellow
