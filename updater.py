@@ -18,12 +18,15 @@ import urllib.parse
 import urllib.error
 
 
-APP_VERSION = "2.5.7"
+APP_VERSION = "2.5.8"
 APP_TITLE = "生蚝破甲"
 
 UPDATE_URL = "https://shenhaox.com/downloads/update.json"
 RULES_URL = "https://shenhaox.com/downloads/pojia-rules.json"
 DOWNLOAD_PAGE_URL = "https://shenhaox.com/pojia/"
+
+# dsh 插件（dsh-shenghao-v4pro）云端版本清单：version + 下载 url + md5
+DSH_PLUGIN_INDEX_URL = "https://shenhaox.com/downloads/dsh-plugin.json"
 
 # 云端技能库市场（按需下载：分类包 + 单 skill 两档）
 SKILLS_INDEX_URL = "https://shenhaox.com/skills/index.json"
@@ -35,6 +38,18 @@ _CHUNK_SIZE = 128 * 1024
 
 # 内置版本更新日志（离线可读，检查更新后与云端 update.json 的 changelog 自动合并）
 LOCAL_CHANGELOG = [
+    {
+        "version": "2.5.8",
+        "date": "2026-12-23",
+        "tag": "最新",
+        "title": "dsh 插件检查更新 + 自动更新（插件升级 v1.8.0）",
+        "changes": [
+            "工具页「dsh 插件」新增「↻ 检查更新」按钮 + 启动静默检查：对比云端 dsh-plugin.json 与内嵌插件版本，发现旧版自动下载最新插件包。",
+            "dsh 插件版本标签改为动态读取（不再硬编码 v1.6.0），发现新版时显示 vX → vY 橙色提示。",
+            "dsh-shenghao-v4pro 插件升级到 v1.8.0（修复还原 + 一键删除）。",
+            "发版脚本 publish_release.py 自动生成并上传 dsh-plugin.json 清单 + 插件包，云端检查更新数据源就绪。",
+        ],
+    },
     {
         "version": "2.5.7",
         "date": "2026-12-23",
@@ -464,6 +479,58 @@ def fetch_skills_index(url=SKILLS_INDEX_URL, timeout=15):
         return _fetch_json(url, timeout=timeout), ""
     except Exception as e:
         return None, "云端技能库暂不可用：%s" % e
+
+
+def fetch_dsh_plugin_info(url=DSH_PLUGIN_INDEX_URL, timeout=12):
+    """拉取 dsh 插件云端版本清单，返回统一结果字典。
+
+    返回字段：latest（云端版本）、url（下载地址）、md5、size_bytes、notes、error。
+    """
+    res = {
+        "latest": "",
+        "url": "",
+        "md5": "",
+        "size_bytes": 0,
+        "notes": "",
+        "error": "",
+    }
+    try:
+        info = _fetch_json(url, timeout=timeout)
+    except Exception as e:
+        res["error"] = "无法连接 dsh 插件更新源：%s" % e
+        return res
+    if not isinstance(info, dict):
+        res["error"] = "dsh 插件清单格式无效"
+        return res
+    latest = str(info.get("version", "")).strip().lstrip("vV")
+    if not latest:
+        res["error"] = "dsh 插件清单缺少 version 字段"
+        return res
+    res["latest"] = latest
+    res["url"] = str(info.get("url", "")).strip()
+    res["md5"] = str(info.get("md5", "")).strip().lower()
+    try:
+        res["size_bytes"] = int(info.get("size_bytes") or info.get("size") or 0)
+    except (TypeError, ValueError):
+        res["size_bytes"] = 0
+    res["notes"] = str(info.get("notes", "")).strip()
+    return res
+
+
+def read_dsh_plugin_version_from_zip(zip_bytes):
+    """从 dsh 插件 zip 字节里读 package.json 的 version 字段，失败返回 None"""
+    import zipfile as _zipfile
+    import io as _io
+    try:
+        with _zipfile.ZipFile(_io.BytesIO(zip_bytes)) as z:
+            for name in z.namelist():
+                if name.endswith("package.json"):
+                    data = json.loads(z.read(name).decode("utf-8-sig"))
+                    v = str(data.get("version", "")).strip().lstrip("vV")
+                    return v or None
+    except Exception:
+        return None
+    return None
 
 
 def _fetch_json(url, timeout=_DEFAULT_TIMEOUT, retries=3):

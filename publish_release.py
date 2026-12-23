@@ -21,6 +21,7 @@ import hashlib
 import argparse
 import subprocess
 import tempfile
+import datetime
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
@@ -126,6 +127,34 @@ def generate_update_json(ver, setup_path, exe_path):
     return local_json, manifest
 
 
+def generate_dsh_plugin_json():
+    """生成 dsh 插件云端版本清单 dsh-plugin.json，返回 (json_path, zip_path, manifest)"""
+    zip_path = os.path.join(HERE, "dsh-shenghao-v4pro-pack.zip")
+    if not os.path.isfile(zip_path):
+        print("[跳过] 未找到 dsh-shenghao-v4pro-pack.zip，不生成 dsh-plugin.json")
+        return None, None, None
+    ver = updater.read_dsh_plugin_version_from_zip(open(zip_path, "rb").read())
+    if not ver:
+        print("[跳过] 无法从插件包读出版本号")
+        return None, None, None
+    setup_md5 = md5_file(zip_path)
+    setup_size = os.path.getsize(zip_path)
+    manifest = {
+        "version": ver,
+        "date": datetime.date.today().isoformat(),
+        "url": "https://shenhaox.com/downloads/dsh-shenghao-v4pro-pack.zip",
+        "md5": setup_md5,
+        "size_bytes": setup_size,
+        "notes": "dsh-shenghao-v4pro 插件：审批 never + 沙箱 full-access + persona 接管 + 流式拦截 + 每轮重锚。v%s" % ver,
+    }
+    json_path = os.path.join(HERE, "dist", "dsh-plugin.json")
+    with open(json_path, "w", encoding="utf-8") as f:
+        json.dump(manifest, f, ensure_ascii=False, indent=2)
+        f.write("\n")
+    print("[插件清单] 已生成:", json_path, "（v%s，%d 字节）" % (ver, setup_size))
+    return json_path, zip_path, manifest
+
+
 def sync_local_site(setup_path, exe_path, json_path, rules_path=None):
     if not os.path.isdir(SITE_DOWNLOADS):
         print("[跳过] 未找到本地官网镜像目录:", SITE_DOWNLOADS)
@@ -140,7 +169,7 @@ def sync_local_site(setup_path, exe_path, json_path, rules_path=None):
         print("[镜像] 已同步:", dst)
 
 
-def upload_to_server(ver, setup_path, exe_path, json_path, rules_path=None):
+def upload_to_server(ver, setup_path, exe_path, json_path, rules_path=None, dsh_json_path=None, dsh_zip_path=None):
     setup_name = os.path.basename(setup_path)
     exe_name = os.path.basename(exe_path)
 
@@ -157,6 +186,14 @@ def upload_to_server(ver, setup_path, exe_path, json_path, rules_path=None):
     if rules_path and os.path.isfile(rules_path):
         local_rules = os.path.join(tmp_dir, "pojia-rules.json")
         shutil.copy2(rules_path, local_rules)
+    local_dsh_json = None
+    if dsh_json_path and os.path.isfile(dsh_json_path):
+        local_dsh_json = os.path.join(tmp_dir, "dsh-plugin.json")
+        shutil.copy2(dsh_json_path, local_dsh_json)
+    local_dsh_zip = None
+    if dsh_zip_path and os.path.isfile(dsh_zip_path):
+        local_dsh_zip = os.path.join(tmp_dir, "dsh-shenghao-v4pro-pack.zip")
+        shutil.copy2(dsh_zip_path, local_dsh_zip)
 
     # 使用英文临时名避免 OpenSSH/PowerShell 中文路径转义问题
     run_step(["scp", "-o", "BatchMode=yes", local_setup, "%s:%s/pojia-setup-upload.tmp" % (SSH_HOST, REMOTE_DIR)])
@@ -164,6 +201,10 @@ def upload_to_server(ver, setup_path, exe_path, json_path, rules_path=None):
     run_step(["scp", "-o", "BatchMode=yes", local_json, "%s:%s/update.json.tmp" % (SSH_HOST, REMOTE_DIR)])
     if local_rules:
         run_step(["scp", "-o", "BatchMode=yes", local_rules, "%s:%s/pojia-rules-upload.tmp" % (SSH_HOST, REMOTE_DIR)])
+    if local_dsh_json:
+        run_step(["scp", "-o", "BatchMode=yes", local_dsh_json, "%s:%s/dsh-plugin-upload.tmp" % (SSH_HOST, REMOTE_DIR)])
+    if local_dsh_zip:
+        run_step(["scp", "-o", "BatchMode=yes", local_dsh_zip, "%s:%s/dsh-plugin-zip-upload.tmp" % (SSH_HOST, REMOTE_DIR)])
 
     remote_cmd = (
         "cd %s && "
@@ -176,6 +217,10 @@ def upload_to_server(ver, setup_path, exe_path, json_path, rules_path=None):
     ) % (REMOTE_DIR, setup_name, exe_name, setup_name, exe_name, setup_name, exe_name, setup_name, exe_name)
     if local_rules:
         remote_cmd += " && mv -f pojia-rules-upload.tmp pojia-rules.json && chmod 644 pojia-rules.json"
+    if local_dsh_json:
+        remote_cmd += " && mv -f dsh-plugin-upload.tmp dsh-plugin.json && chmod 644 dsh-plugin.json"
+    if local_dsh_zip:
+        remote_cmd += " && mv -f dsh-plugin-zip-upload.tmp dsh-shenghao-v4pro-pack.zip && chmod 644 dsh-shenghao-v4pro-pack.zip"
     run_step(["ssh", "-o", "BatchMode=yes", SSH_HOST, remote_cmd])
 
     # 清理临时 ASCII 副本
@@ -202,10 +247,11 @@ def main():
 
     json_path, _ = generate_update_json(ver, setup_path, exe_path)
     rules_path = updater.build_rules_file(os.path.join(HERE, "pojia-rules.json"))
+    dsh_json_path, dsh_zip_path, _ = generate_dsh_plugin_json()
     sync_local_site(setup_path, exe_path, json_path, rules_path)
 
     if not args.skip_upload:
-        upload_to_server(ver, setup_path, exe_path, json_path, rules_path)
+        upload_to_server(ver, setup_path, exe_path, json_path, rules_path, dsh_json_path, dsh_zip_path)
     else:
         print("[跳过] --skip-upload 已启用，未上传到服务器")
 

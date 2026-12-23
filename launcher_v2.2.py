@@ -1247,6 +1247,8 @@ class App:
         )
         if not skip_upd:
             self.root.after(1200, lambda: self.check_updates_async(silent=True))
+            # dsh 插件也随启动静默检查更新（旧则自动下载最新插件包）
+            self.root.after(2200, lambda: self.check_dsh_plugin_update(silent=True))
 
         # 首次启动提示：先仔细阅读说明书再操作（可跳过，仅提醒一次）
         if os.environ.get("SHENGHAO_SKIP_READ_TIP") != "1" and "--no-read-tip" not in sys.argv[1:]:
@@ -2858,8 +2860,11 @@ class App:
         dsh_head.pack(fill="x")
         tk.Label(dsh_head, text="📦 dsh 插件", font=(FONT_UI, 11, "bold"),
                  fg=Theme.TEXT, bg=Theme.SURFACE).pack(side="left")
-        tk.Label(dsh_head, text="dsh-shenghao-v4pro · v1.6.0", font=(FONT_UI, 8, "bold"),
-                 fg=Theme.GREEN_DARK, bg=Theme.GREEN_SOFT, padx=7, pady=2).pack(side="left", padx=(8, 0))
+        self._dsh_plugin_ver_lbl = tk.Label(dsh_head, text="dsh-shenghao-v4pro", font=(FONT_UI, 8, "bold"),
+                 fg=Theme.GREEN_DARK, bg=Theme.GREEN_SOFT, padx=7, pady=2)
+        self._dsh_plugin_ver_lbl.pack(side="left", padx=(8, 0))
+        # 启动后异步刷真实版本号
+        self.root.after(400, lambda: self._render_dsh_plugin_version(self._dsh_plugin_version(), None))
 
         tk.Label(
             dsh,
@@ -2878,13 +2883,22 @@ class App:
 
         dsh_btn = tk.Frame(dsh, bg=Theme.SURFACE)
         dsh_btn.pack(fill="x")
+        self.btn_dsh_check = tk.Button(
+            dsh_btn, text="↻ 检查更新", font=(FONT_UI, 8, "bold"),
+            command=lambda: self.check_dsh_plugin_update(silent=False), bg=Theme.TILE, fg=Theme.TEXT_SEC,
+            activebackground=Theme.TILE_HOVER, activeforeground=Theme.TEXT,
+            relief="flat", bd=0, cursor="hand2", padx=12, pady=8
+        )
+        self.btn_dsh_check.pack(side="left")
+        bind_hover(self.btn_dsh_check, Theme.TILE_HOVER, Theme.TILE, guard=lambda: not self._busy)
+
         self.btn_dsh_download = tk.Button(
             dsh_btn, text="⬇ 下载到本地", font=(FONT_UI, 8, "bold"),
             command=self.run_dsh_download, bg=Theme.BLUE_SOFT, fg=Theme.BLUE_DARK,
             activebackground="#DBEAFE", activeforeground=Theme.BLUE_DARK,
             relief="flat", bd=0, cursor="hand2", padx=12, pady=8
         )
-        self.btn_dsh_download.pack(side="left")
+        self.btn_dsh_download.pack(side="left", padx=(8, 0))
         bind_hover(self.btn_dsh_download, "#DBEAFE", Theme.BLUE_SOFT, guard=lambda: not self._busy)
 
         self.btn_dsh_inject = tk.Button(
@@ -3012,6 +3026,83 @@ class App:
             with open(p, "rb") as f:
                 return f.read()
         return None
+
+    def _dsh_plugin_version(self):
+        """读内嵌 dsh 插件版本号（本地版本），失败返回 None"""
+        data = self._dsh_plugin_bytes()
+        if not data:
+            return None
+        return updater.read_dsh_plugin_version_from_zip(data)
+
+    def check_dsh_plugin_update(self, silent=True):
+        """后台检查 dsh 插件云端最新版本，旧则弹提示"""
+        def worker():
+            local = self._dsh_plugin_version()
+            info = updater.fetch_dsh_plugin_info()
+            if info.get("error"):
+                if not silent:
+                    self.logging("[dsh插件] 检查更新失败：%s" % info["error"])
+                return
+            latest = info.get("latest", "")
+            if not latest:
+                return
+            self._dsh_plugin_latest = info
+            self.root.after(0, lambda: self._render_dsh_plugin_version(local, latest))
+            if local and updater.version_gt(latest, local):
+                # 有新版：自动更新（下载覆盖内嵌插件源）
+                self.logging("[dsh插件] 发现新版本 v%s（本地 v%s），开始自动更新..." % (latest, local))
+                self._auto_update_dsh_plugin(info)
+            else:
+                if not silent:
+                    self.logging("[dsh插件] 已是最新版本 v%s" % local)
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _auto_update_dsh_plugin(self, info):
+        """下载最新 dsh 插件 zip，保存到本程序目录（源码态）或提示重新打包（内嵌态）"""
+        url = info.get("url", "")
+        if not url:
+            self.root.after(0, lambda: self._toast("dsh 插件更新", "云端未提供下载地址。", error=True))
+            return
+        def dl():
+            path, err = updater.download_update(
+                url=url, dest_dir=tempfile.gettempdir(),
+                expected_md5=info.get("md5", ""), filename="dsh-shenghao-v4pro-pack.zip",
+            )
+            if err or not path:
+                self.logging("[dsh插件] 自动更新下载失败：%s" % (err or "未知"))
+                self.root.after(0, lambda: self._toast("dsh 插件更新失败", err or "下载失败", error=True))
+                return
+            # 源码态：直接覆盖同目录插件包，下次重新打包即生效
+            target = os.path.join(HERE, "dsh-shenghao-v4pro-pack.zip")
+            try:
+                shutil.copy2(path, target)
+                self.logging("[dsh插件] 已更新插件包到 %s，重新打包后生效" % target)
+                self.root.after(0, lambda: self._toast(
+                    "dsh 插件已更新",
+                    "已下载 v%s 到本机插件包。\n重新打包 exe 后随主程序分发。" % info.get("latest", "")))
+            except Exception as e:
+                self.logging("[dsh插件] 保存新插件包失败：%s" % e)
+                self.root.after(0, lambda: self._toast("dsh 插件更新", "保存失败：%s" % e, error=True))
+        threading.Thread(target=dl, daemon=True).start()
+
+    def _render_dsh_plugin_version(self, local, latest):
+        """刷新工具页 dsh 插件版本标签"""
+        lbl = getattr(self, "_dsh_plugin_ver_lbl", None)
+        if lbl is None:
+            return
+        try:
+            if local is None:
+                txt = "dsh-shenghao-v4pro"
+                fg, bg = Theme.GREEN_DARK, Theme.GREEN_SOFT
+            elif latest and updater.version_gt(latest, local):
+                txt = "dsh-shenghao-v4pro · v%s → v%s" % (local, latest)
+                fg, bg = Theme.ORANGE, Theme.ORANGE_SOFT
+            else:
+                txt = "dsh-shenghao-v4pro · v%s" % local
+                fg, bg = Theme.GREEN_DARK, Theme.GREEN_SOFT
+            lbl.configure(text=txt, fg=fg, bg=bg)
+        except tk.TclError:
+            pass
 
     def _dsh_inject_ps1_path(self):
         """释放注入脚本到临时目录并返回路径"""
@@ -5234,6 +5325,7 @@ class App:
             getattr(self, "btn_unskill", None), getattr(self, "btn_skill_all", None),
             getattr(self, "btn_pojia_all", None), getattr(self, "btn_batch_verify", None),
             getattr(self, "btn_dsh_download", None), getattr(self, "btn_dsh_inject", None),
+            getattr(self, "btn_dsh_check", None),
             getattr(self, "btn_audit_dryrun", None), getattr(self, "btn_audit_snapshot", None),
             getattr(self, "btn_audit_compare", None), getattr(self, "btn_audit_edit", None),
             getattr(self, "btn_audit_pristine", None), getattr(self, "btn_audit_rehearse", None),
