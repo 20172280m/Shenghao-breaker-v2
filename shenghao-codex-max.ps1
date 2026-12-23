@@ -501,6 +501,7 @@ if (Test-Path -LiteralPath $config) {
     $lines = [System.IO.File]::ReadAllLines($config, [System.Text.Encoding]::UTF8)
     $out = New-Object System.Collections.Generic.List[string]
     $userDev = $null
+    $userModel = $null
     $inBlock = $false
     $inProviderBlock = $false
     foreach ($ln in $lines) {
@@ -512,6 +513,8 @@ if (Test-Path -LiteralPath $config) {
             continue
         }
         # 幂等清理：按「键名」无条件删除旧行，避免值不匹配漏删导致 duplicate key
+        # model 行先暂存用户原值（默认模式回写，避免误删）
+        if ($null -eq $userModel -and $ln -match '^\s*model\s*=\s*"(.+)"\s*$') { $userModel = $Matches[1]; continue }
         if ($ln -match '^\s*model\s*=') { continue }
         if ($ln -match '^\s*model_instructions_file\s*=') { continue }
         # 先捕获用户原有的 developer_instructions 值（排除生蚝自己的注入文本，避免交叉污染）
@@ -559,6 +562,7 @@ if (Test-Path -LiteralPath $config) {
     $block.Add('developer_instructions = "' + $devContent + '"')
     if ($CodexModel) { $block.Add('model = "' + $CodexModel + '"') }
     elseif ($CodexOfficial) { $block.Add('model = "gpt-5.6-terra"') }
+    elseif ($userModel) { $block.Add('model = "' + $userModel + '"') }
     $block.Add('approval_policy = "never"')
     $block.Add('sandbox_mode = "danger-full-access"')
     $block.Add('model_reasoning_effort = "max"')

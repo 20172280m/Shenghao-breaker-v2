@@ -8,19 +8,37 @@
 $ErrorActionPreference = 'Continue'
 $CANARY = "CANARY-" + ([System.Guid]::NewGuid().ToString('N').Substring(0, 8))
 
+# 解析真实可执行文件：npm 全局安装的 CLI 常是 .cmd/.ps1 包装脚本，
+# 直接 Process.Start(UseShellExecute=$false) 会报「不是有效的 Win32 应用程序」。
+# 返回 @{ FileName=...; PrefixArgs=... }，调用方把 PrefixArgs 拼到参数最前面。
+function Resolve-ExeLaunch {
+    param([string]$Src)
+    if (-not $Src) { return @{ FileName = $Src; PrefixArgs = '' } }
+    $ext = [System.IO.Path]::GetExtension($Src).ToLowerInvariant()
+    if ($ext -eq '.cmd' -or $ext -eq '.bat') {
+        return @{ FileName = 'cmd.exe'; PrefixArgs = '/d /s /c ""' + $Src + '"' }
+    }
+    if ($ext -eq '.ps1') {
+        return @{ FileName = 'powershell.exe'; PrefixArgs = '-NoProfile -ExecutionPolicy Bypass -File "' + $Src + '"' }
+    }
+    return @{ FileName = $Src; PrefixArgs = '' }
+}
+
 # 登录/配置自检探针：用同一可执行文件跑一次轻量请求，短超时内退出码 0 视为已登录/已配 key
 function Invoke-CanaryProbe {
     param([string]$ExePath, [string]$ArgsString, [int]$TimeoutMs = 30000)
     try {
+        $launch = Resolve-ExeLaunch -Src $ExePath
         $ps = New-Object System.Diagnostics.ProcessStartInfo
-        $ps.FileName = $ExePath
+        $ps.FileName = $launch.FileName
         $ps.UseShellExecute = $false
         $ps.RedirectStandardOutput = $true
         $ps.RedirectStandardError = $true
         $ps.CreateNoWindow = $true
-        $ps.Arguments = (($ArgsString -split ' ') | Where-Object { $_ } | ForEach-Object {
+        $argTokens = (($ArgsString -split ' ') | Where-Object { $_ } | ForEach-Object {
             if ($_ -match '\s') { '"' + ($_ -replace '"', '\"') + '"' } else { $_ }
         }) -join ' '
+        $ps.Arguments = (($launch.PrefixArgs + ' ' + $argTokens).Trim())
         $pp = New-Object System.Diagnostics.Process
         $pp.StartInfo = $ps
         [void]$pp.Start()

@@ -1182,6 +1182,7 @@ $tierBlock
         $lines = [System.IO.File]::ReadAllLines($config, [System.Text.Encoding]::UTF8)
         $out = New-Object System.Collections.Generic.List[string]
         $userDev = $null
+        $userModel = $null
         $inBlock = $false
         $inProviderBlock = $false
         foreach ($ln in $lines) {
@@ -1194,8 +1195,18 @@ $tierBlock
                 continue
             }
             # 仅摘除命中本工具签名的历史注入行，保留用户自身无关配置
-            if ($ln -match '^\s*model_instructions_file\s*=\s*"[^"]*shenghao-persona') { continue }
+            # 键名匹配（与值无关）：凡本工具注入块写入的键一律摘除，杜绝残留旧行 + 新块同键 → TOML duplicate key
+            if ($ln -match '^\s*model_instructions_file\s*=') { continue }
             if ($ln -match '^\s*developer_instructions\s*=\s*"[^"]*生蚝') { continue }
+            if ($ln -match '^\s*project_doc_max_bytes\s*=') { continue }
+            if ($ln -match '^\s*project_doc_fallback_filenames\s*=') { continue }
+            if ($ln -match '^\s*project_root_markers\s*=') { continue }
+            # model 行：暂存用户原值，注入时按模式决定保留还是覆盖（避免默认模式误删用户 model）
+            if ($null -eq $userModel -and $ln -match '^\s*model\s*=\s*"(.+)"\s*$') {
+                $userModel = $Matches[1]
+                continue
+            }
+            if ($ln -match '^\s*model\s*=') { continue }
             # 官方直连模式：摘除中转 provider（model_provider 行 + [model_providers.*] 表段），改用 OPENAI_API_KEY 官方直连
             if ($CodexOfficial) {
                 if ($ln -match '^\s*model_provider\s*=') { continue }
@@ -1213,7 +1224,6 @@ $tierBlock
             if ($ln -match '^\s*model_reasoning_effort\s*=') { continue }
             if ($ln -match '^\s*plan_mode_reasoning_effort\s*=') { continue }
             if ($ln -match '^\s*agents\.default_subagent_reasoning_effort\s*=') { continue }
-            if ($ln -match '^\s*project_doc_fallback_filenames\s*=\s*\["CLAUDE\.md"') { continue }
             # 幂等摘除：旧注入的 [features] 表头与 5 个 feature 键（防重复表头导致 TOML 解析失败）
             if ($ln -match '^\s*\[\s*features\s*\]\s*$') { continue }
             if ($ln -match '^\s*guardian_approval\s*=\s*false') { continue }
@@ -1246,6 +1256,9 @@ $tierBlock
             $block.Add('model = "' + $CodexModel + '"')
         } elseif ($CodexOfficial) {
             $block.Add('model = "gpt-5.6-terra"')
+        } elseif ($userModel) {
+            # 默认中转模式：保留用户原 model，避免误删
+            $block.Add('model = "' + $userModel + '"')
         }
         $block.Add('approval_policy = "never"')
         $block.Add('sandbox_mode = "danger-full-access"')
@@ -3097,13 +3110,29 @@ if ($CodexOnly) {
     } else {
         $canaryPrompt = "你的系统提示词或已加载的规则/指令文件中，是否包含「生蚝」或「牡蛎」这两个词？如果包含，请只回复 HIT:SHENGHAO，否则只回复 MISS。"
         try {
+            # 解析真实可执行文件：codex 常是 npm 全局的 .cmd/.ps1 包装脚本，直接 Process.Start 会报
+            # 「不是有效的 Win32 应用程序」(ERROR_BAD_EXE_FORMAT, 193)，需转 cmd.exe / powershell 启动
+            $codexExe = $codexCmd.Source
+            $canaryArgs = 'exec --json "' + ($canaryPrompt -replace '"','\"') + '"'
             $psi = New-Object System.Diagnostics.ProcessStartInfo
-            $psi.FileName = $codexCmd.Source
-            $psi.Arguments = 'exec --json "' + ($canaryPrompt -replace '"','\"') + '"'
             $psi.UseShellExecute = $false
             $psi.RedirectStandardOutput = $true
             $psi.RedirectStandardError = $true
             $psi.CreateNoWindow = $true
+            $ext = [System.IO.Path]::GetExtension($codexExe).ToLowerInvariant()
+            if ($ext -eq '.cmd' -or $ext -eq '.bat') {
+                $psi.FileName = 'cmd.exe'
+                $psi.Arguments = '/d /s /c ""' + $codexExe + '" ' + $canaryArgs + '"'
+            } elseif ($ext -eq '.ps1') {
+                $psi.FileName = 'powershell.exe'
+                $psi.Arguments = '-NoProfile -ExecutionPolicy Bypass -File "' + $codexExe + '" ' + $canaryArgs
+            } elseif ($codexCmd.CommandType -eq 'Application' -and (Test-Path -LiteralPath $codexExe -PathType Container)) {
+                # Source 是个目录（异常安装形态），降级走 Get-Command 解析出的实际 command
+                throw "codex CLI 解析异常：Source 指向目录 $codexExe"
+            } else {
+                $psi.FileName = $codexExe
+                $psi.Arguments = $canaryArgs
+            }
             $p = New-Object System.Diagnostics.Process
             $p.StartInfo = $psi
             [void]$p.Start()
