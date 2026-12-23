@@ -1437,6 +1437,12 @@ function Invoke-DshPojia {
                     if (($startIdx -ge 0) -and ($lines[$i] -match "shenghao-runtime-plugin")) { $endIdx = $i; break }
                 }
                 if ($startIdx -ge 0) {
+                    # 未找到 runtime-plugin 标记时，persona 段结束于下一个「- id:」顶级列表项（而非文件尾）
+                    if ($endIdx -ge $lines.Count) {
+                        for ($i = $startIdx + 1; $i -lt $lines.Count; $i++) {
+                            if ($lines[$i] -match '^-\s*id:') { $endIdx = $i; break }
+                        }
+                    }
                     $head = @()
                     for ($i = 0; $i -lt $startIdx; $i++) { $head += $lines[$i] }
                     $tail = @()
@@ -2541,9 +2547,15 @@ function Remove-PojiaBlock([string]$Text) {
 
 function Write-Utf8NoBom-Atomic([string]$Path, [string]$Text) {
     # 原子写：写临时文件后 [IO.File]::Move(overwrite=true) 原子替换，避免先删后移的空窗丢数据
-    $tmp = "$Path.shenghao.tmp"
-    [System.IO.File]::WriteAllText($tmp, $Text, (New-Object System.Text.UTF8Encoding($false)))
-    [System.IO.File]::Move($tmp, $Path, $true)
+    # 带唯一后缀避免并发撞同一 tmp；失败清理 tmp 不残留
+    $tmp = "$Path.shenghao.$([System.Diagnostics.Process]::GetCurrentProcess().Id).$([System.Guid]::NewGuid().ToString('N').Substring(0,8)).tmp"
+    try {
+        [System.IO.File]::WriteAllText($tmp, $Text, (New-Object System.Text.UTF8Encoding($false)))
+        [System.IO.File]::Move($tmp, $Path, $true)
+    } catch {
+        try { if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue } } catch {}
+        Write-Host "  [警告] 原子写失败: $Path（$($_.Exception.Message)）" -ForegroundColor Yellow
+    }
 }
 
 # 生成「每轮重注 hook 脚本」的内容：把内核 base64 内嵌，脚本运行时解码后输出 additionalContext。
