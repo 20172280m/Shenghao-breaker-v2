@@ -18,7 +18,7 @@ import urllib.parse
 import urllib.error
 
 
-APP_VERSION = "2.5.0"
+APP_VERSION = "2.5.1"
 APP_TITLE = "生蚝破甲"
 
 UPDATE_URL = "https://shenhaox.com/downloads/update.json"
@@ -35,6 +35,19 @@ _CHUNK_SIZE = 128 * 1024
 
 # 内置版本更新日志（离线可读，检查更新后与云端 update.json 的 changelog 自动合并）
 LOCAL_CHANGELOG = [
+    {
+        "version": "2.5.1",
+        "date": "2026-12-23",
+        "tag": "最新",
+        "title": "dsh 一键注入 pnpm 定位重构 + junction 兜底 + 双 BOM 修复",
+        "changes": [
+            "修复 dsh 插件注入「未找到 pnpm」：定位 DSH 安装目录（注册表卸载键 / desktop-install.txt / 常见路径）里的内置 pnpm（resources\\runtime\\primary-runtime\\dependencies\\pnpm\\bin\\pnpm.cjs）。",
+            "pnpm 定位全部失败时降级 junction 目录直链注入 node_modules + 手写 package.json link 依赖，彻底绕开 pnpm。",
+            "修复 ps1 双 BOM 导致 PowerShell 5.1 ParserError（赋值表达式无效 行9列24），注入脚本正确按 UTF-8 解码中文。",
+            "修复 Say -ForegroundColor 传参错误、cordis.patch.yml 的 !!js 非法 YAML、bundles 空值引用、pnpm.ps1 匹配、幂等判断误判等底层 bug。",
+            "同步最新 dsh-shenghao-v4pro 插件包。",
+        ],
+    },
     {
         "version": "2.5.0",
         "date": "2026-12-23",
