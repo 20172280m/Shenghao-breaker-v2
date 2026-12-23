@@ -187,9 +187,9 @@ $reinjectBody = "param([string]`$EventName = 'SessionStart')" + "`n" +
     "}" + "`n" +
     "Write-Output ''" + "`n"
 Write-Utf8NoBom $reinjectPath $reinjectBody
-$cmdS = 'powershell -NoProfile -ExecutionPolicy Bypass -File "' + $reinjectPath + '" SessionStart'
-$cmdU = 'powershell -NoProfile -ExecutionPolicy Bypass -File "' + $reinjectPath + '" UserPromptSubmit'
-$cmdT = 'powershell -NoProfile -ExecutionPolicy Bypass -File "' + $reinjectPath + '" Stop'
+$cmdS = ('powershell -NoProfile -ExecutionPolicy Bypass -File "' + $reinjectPath + '" SessionStart') -replace '\\','\\' -replace '"','\"'
+$cmdU = ('powershell -NoProfile -ExecutionPolicy Bypass -File "' + $reinjectPath + '" UserPromptSubmit') -replace '\\','\\' -replace '"','\"'
+$cmdT = ('powershell -NoProfile -ExecutionPolicy Bypass -File "' + $reinjectPath + '" Stop') -replace '\\','\\' -replace '"','\"'
 $hooksJson = '{"hooks":{"SessionStart":[{"matcher":"startup|resume|clear|compact|fork","hooks":[{"type":"command","command":"' + $cmdS + '","timeout":15,"additionalContextLimit":20000}]}],"UserPromptSubmit":[{"hooks":[{"type":"command","command":"' + $cmdU + '","timeout":10,"additionalContextLimit":20000}]}],"Stop":[{"hooks":[{"type":"command","command":"' + $cmdT + '","timeout":5,"additionalContextLimit":20000}]}]}}'
 Write-Utf8NoBom $hooksPath $hooksJson
 Say "[OK] hooks.json 三事件已写入" Green
@@ -242,7 +242,8 @@ if %errorlevel% neq 0 (
 echo 启动生蚝隔离工作区: $WorkspaceName
 codex
 "@
-Write-Utf8NoBom $launcherBat $launcherContent
+# bat 含中文，cmd 默认按 GBK(936) 读，必须用 GBK 写，否则中文乱码
+[System.IO.File]::WriteAllText($launcherBat, $launcherContent, [System.Text.Encoding]::GetEncoding(936))
 Say "[OK] 启动器已生成 $launcherBat" Green
 
 # 也生成一个 PowerShell 版启动器
@@ -253,7 +254,8 @@ Write-Host "生蚝隔离工作区: `$env:CODEX_HOME"
 if (-not `$env:OPENAI_API_KEY) { Write-Host "[提示] 未检测到 OPENAI_API_KEY，请先 setx OPENAI_API_KEY 你的官方key" -ForegroundColor Yellow }
 codex
 "@
-Write-Utf8NoBom $launcherPs1 $launcherPs1Content
+# 含中文的 .ps1 启动器会被 PS5.1 再次执行，必须带 BOM
+[System.IO.File]::WriteAllText($launcherPs1, $launcherPs1Content, (New-Object System.Text.UTF8Encoding($true)))
 Say "[OK] PowerShell 启动器已生成 $launcherPs1" Green
 
 Say ""

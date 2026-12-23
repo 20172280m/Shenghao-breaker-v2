@@ -18,7 +18,7 @@ import urllib.parse
 import urllib.error
 
 
-APP_VERSION = "2.5.3"
+APP_VERSION = "2.5.4"
 APP_TITLE = "生蚝破甲"
 
 UPDATE_URL = "https://shenhaox.com/downloads/update.json"
@@ -35,6 +35,17 @@ _CHUNK_SIZE = 128 * 1024
 
 # 内置版本更新日志（离线可读，检查更新后与云端 update.json 的 changelog 自动合并）
 LOCAL_CHANGELOG = [
+    {
+        "version": "2.5.4",
+        "date": "2026-12-23",
+        "tag": "最新",
+        "title": "Codex 子脚本编码乱码修复 + 隔离工作区 hooks/bat 修复",
+        "changes": [
+            "修复 Codex pretool/posttool/stop 三个子脚本用无 BOM UTF-8 写中文导致 PowerShell 5.1 乱码、Stop 重写自愈失效的问题（改为带 BOM 写入）。",
+            "修复隔离工作区 hooks.json 未做 JSON 转义导致非法 JSON、Codex 无法解析的问题。",
+            "修复隔离工作区启动器 bat（GBK）和 ps1（BOM）中文乱码问题。",
+        ],
+    },
     {
         "version": "2.5.3",
         "date": "2026-12-23",
