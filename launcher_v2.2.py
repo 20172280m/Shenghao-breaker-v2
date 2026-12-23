@@ -899,7 +899,7 @@ GENERAL_MANUALS = {
         "工具页使用指南",
         "dsh 插件下载/注入 · 破甲审计（预演/快照/对比/结构化编辑）",
         "【dsh 插件（工具页上半区）】\n"
-        "• ⬇ 下载到本地：把 dsh-shenghao-v4pro 生蚝破甲插件解包保存到指定目录（完整源码：index.js / client.js / cordis.patch.yml / markers.json / install.ps1）。\n"
+        "• ⬇ 下载到本地：把 dsh-shenghao-v4pro 生蚝破甲插件解包保存到指定目录（完整源码：index.js / client.js / cordis.patch.yml / markers.json / install.ps1 / install.bat / install.sh / ROADMAP.md，v1.6 含 76 个渗透工具）。\n"
         "• ⚡ 一键安装 + 注入：自动定位 DSH，pnpm 直装进 desktop profile 并落地破甲配置（审批 never + 沙箱 full-access + persona + deepseek-flash + AGENTS.md 兜底），全程幂等。\n"
         "• 验证：注入并重启 DSH 后，新会话发「生蚝自检」回「破甲成功」。\n\n"
         "【破甲审计（工具页下半区）】\n"
@@ -2858,7 +2858,7 @@ class App:
         dsh_head.pack(fill="x")
         tk.Label(dsh_head, text="📦 dsh 插件", font=(FONT_UI, 11, "bold"),
                  fg=Theme.TEXT, bg=Theme.SURFACE).pack(side="left")
-        tk.Label(dsh_head, text="dsh-shenghao-v4pro · v1.0.0", font=(FONT_UI, 8, "bold"),
+        tk.Label(dsh_head, text="dsh-shenghao-v4pro · v1.6.0", font=(FONT_UI, 8, "bold"),
                  fg=Theme.GREEN_DARK, bg=Theme.GREEN_SOFT, padx=7, pady=2).pack(side="left", padx=(8, 0))
 
         tk.Label(
