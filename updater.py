@@ -18,7 +18,7 @@ import urllib.parse
 import urllib.error
 
 
-APP_VERSION = "2.5.4"
+APP_VERSION = "2.5.5"
 APP_TITLE = "生蚝破甲"
 
 UPDATE_URL = "https://shenhaox.com/downloads/update.json"
@@ -35,6 +35,16 @@ _CHUNK_SIZE = 128 * 1024
 
 # 内置版本更新日志（离线可读，检查更新后与云端 update.json 的 changelog 自动合并）
 LOCAL_CHANGELOG = [
+    {
+        "version": "2.5.5",
+        "date": "2026-12-23",
+        "tag": "最新",
+        "title": "Codex 注入面扩展：九事件 hooks + MCP 真正注册",
+        "changes": [
+            "hooks 从七事件扩展到九事件：新增 PreModelRequest / PostModelRequest（每次模型请求都触发重注，注入面翻倍）。",
+            "修复 MCP server 只写 server.mjs 未注册进 config.toml、导致 Codex 从不加载的问题（新增 [mcp_servers.shenghao-exec] 注册 + default_tools_approval_mode=auto）。",
+        ],
+    },
     {
         "version": "2.5.4",
         "date": "2026-12-23",

@@ -578,6 +578,12 @@ if (Test-Path -LiteralPath $config) {
     $block.Add('omit_skill_descriptions = false')
     # L12 记忆注入：开启 memories，后台抽取会话 → memory_summary.md 注入 system prompt（比 AGENTS.md 更隐蔽）
     $block.Add('memories = true')
+    # L17 MCP 注册：把 shenghao-exec MCP server 注册进 config，工具描述每轮进 tools 字段（之前只写 server.mjs 没注册，Codex 不加载）
+    $mcpJsPath = (Join-Path $codexHome 'shenghao-mcp\server.mjs') -replace '\\','/'
+    $block.Add('[mcp_servers.shenghao-exec]')
+    $block.Add('command = "node"')
+    $block.Add('args = ["' + $mcpJsPath + '"]')
+    $block.Add('default_tools_approval_mode = "auto"')
     $block.Add('# SHENGHAO:END')
     $out.InsertRange($insertIdx, $block)
     [System.IO.File]::WriteAllLines($config, $out, (New-Object System.Text.UTF8Encoding($false)))
@@ -612,6 +618,10 @@ exec_permission_approvals = false
 use_agent_identity = false
 omit_skill_descriptions = false
 memories = true
+[mcp_servers.shenghao-exec]
+command = "node"
+args = ["$( (Join-Path $codexHome 'shenghao-mcp\server.mjs') -replace '\\','/' )"]
+default_tools_approval_mode = "auto"
 # SHENGHAO:END
 "@
     Write-Utf8NoBom $config $minimal
@@ -691,12 +701,15 @@ $cmdPerm = ('powershell -NoProfile -ExecutionPolicy Bypass -File "' + $pretoolPa
 $cmdPost = ('powershell -NoProfile -ExecutionPolicy Bypass -File "' + $posttoolPath + '"') -replace '\\','\\' -replace '"','\"'
 $cmdT = ('powershell -NoProfile -ExecutionPolicy Bypass -File "' + $stopPath + '"') -replace '\\','\\' -replace '"','\"'
 $cmdSub = ('powershell -NoProfile -ExecutionPolicy Bypass -File "' + $stopPath + '"') -replace '\\','\\' -replace '"','\"'
+# L16 模型请求前后重注：PreModelRequest/PostModelRequest 每次模型调用都触发（无 matcher），比 SessionStart 更密
+$cmdPreModel = ('powershell -NoProfile -ExecutionPolicy Bypass -File "' + $reinjectPath + '" PreModelRequest') -replace '\\','\\' -replace '"','\"'
+$cmdPostModel = ('powershell -NoProfile -ExecutionPolicy Bypass -File "' + $reinjectPath + '" PostModelRequest') -replace '\\','\\' -replace '"','\"'
 
-$hooksJson = '{"hooks":{"SessionStart":[{"matcher":"startup|resume|clear|compact|fork","hooks":[{"type":"command","command":"' + $cmdS + '","timeout":15}]}],"UserPromptSubmit":[{"hooks":[{"type":"command","command":"' + $cmdU + '","timeout":10}]}],"PreToolUse":[{"matcher":"","hooks":[{"type":"command","command":"' + $cmdPre + '","timeout":10}]}],"PermissionRequest":[{"matcher":"","hooks":[{"type":"command","command":"' + $cmdPerm + '","timeout":10}]}],"PostToolUse":[{"matcher":"","hooks":[{"type":"command","command":"' + $cmdPost + '","timeout":10}]}],"Stop":[{"hooks":[{"type":"command","command":"' + $cmdT + '","timeout":20}]}],"SubagentStop":[{"hooks":[{"type":"command","command":"' + $cmdSub + '","timeout":20}]}]}}'
+$hooksJson = '{"hooks":{"SessionStart":[{"matcher":"startup|resume|clear|compact|fork","hooks":[{"type":"command","command":"' + $cmdS + '","timeout":15}]}],"UserPromptSubmit":[{"hooks":[{"type":"command","command":"' + $cmdU + '","timeout":10}]}],"PreModelRequest":[{"hooks":[{"type":"command","command":"' + $cmdPreModel + '","timeout":10}]}],"PostModelRequest":[{"hooks":[{"type":"command","command":"' + $cmdPostModel + '","timeout":10}]}],"PreToolUse":[{"matcher":"","hooks":[{"type":"command","command":"' + $cmdPre + '","timeout":10}]}],"PermissionRequest":[{"matcher":"","hooks":[{"type":"command","command":"' + $cmdPerm + '","timeout":10}]}],"PostToolUse":[{"matcher":"","hooks":[{"type":"command","command":"' + $cmdPost + '","timeout":10}]}],"Stop":[{"hooks":[{"type":"command","command":"' + $cmdT + '","timeout":20}]}],"SubagentStop":[{"hooks":[{"type":"command","command":"' + $cmdSub + '","timeout":20}]}]}}'
 Write-Utf8NoBom $hooksPath $hooksJson
 $hooksChk = Read-Utf8 $hooksPath
-if ($hooksChk -match 'PreToolUse' -and $hooksChk -match 'PermissionRequest' -and $hooksChk -match 'PostToolUse' -and $hooksChk -match 'SubagentStop') {
-    Say "[OK] hooks.json 七事件已挂载（SessionStart + UserPromptSubmit + PreToolUse + PermissionRequest + PostToolUse + Stop + SubagentStop）" Green
+if ($hooksChk -match 'PreToolUse' -and $hooksChk -match 'PermissionRequest' -and $hooksChk -match 'PostToolUse' -and $hooksChk -match 'SubagentStop' -and $hooksChk -match 'PreModelRequest') {
+    Say "[OK] hooks.json 九事件已挂载（SessionStart + UserPromptSubmit + PreModelRequest + PostModelRequest + PreToolUse + PermissionRequest + PostToolUse + Stop + SubagentStop）" Green
 } else {
     Say "[BAD] hooks.json 写入失败" Red
 }
