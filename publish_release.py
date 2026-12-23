@@ -155,7 +155,7 @@ def generate_dsh_plugin_json():
     return json_path, zip_path, manifest
 
 
-def sync_local_site(setup_path, exe_path, json_path, rules_path=None):
+def sync_local_site(setup_path, exe_path, json_path, rules_path=None, dsh_json_path=None, dsh_zip_path=None):
     if not os.path.isdir(SITE_DOWNLOADS):
         print("[跳过] 未找到本地官网镜像目录:", SITE_DOWNLOADS)
         return
@@ -163,10 +163,11 @@ def sync_local_site(setup_path, exe_path, json_path, rules_path=None):
         dst = os.path.join(SITE_DOWNLOADS, os.path.basename(src))
         shutil.copy2(src, dst)
         print("[镜像] 已同步:", dst)
-    if rules_path and os.path.isfile(rules_path):
-        dst = os.path.join(SITE_DOWNLOADS, os.path.basename(rules_path))
-        shutil.copy2(rules_path, dst)
-        print("[镜像] 已同步:", dst)
+    for extra in (rules_path, dsh_json_path, dsh_zip_path):
+        if extra and os.path.isfile(extra):
+            dst = os.path.join(SITE_DOWNLOADS, os.path.basename(extra))
+            shutil.copy2(extra, dst)
+            print("[镜像] 已同步:", dst)
 
 
 def upload_to_server(ver, setup_path, exe_path, json_path, rules_path=None, dsh_json_path=None, dsh_zip_path=None):
@@ -248,7 +249,7 @@ def main():
     json_path, _ = generate_update_json(ver, setup_path, exe_path)
     rules_path = updater.build_rules_file(os.path.join(HERE, "pojia-rules.json"))
     dsh_json_path, dsh_zip_path, _ = generate_dsh_plugin_json()
-    sync_local_site(setup_path, exe_path, json_path, rules_path)
+    sync_local_site(setup_path, exe_path, json_path, rules_path, dsh_json_path, dsh_zip_path)
 
     if not args.skip_upload:
         upload_to_server(ver, setup_path, exe_path, json_path, rules_path, dsh_json_path, dsh_zip_path)
