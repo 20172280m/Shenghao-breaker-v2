@@ -3035,26 +3035,32 @@ class App:
         return updater.read_dsh_plugin_version_from_zip(data)
 
     def check_dsh_plugin_update(self, silent=True):
-        """后台检查 dsh 插件云端最新版本，旧则弹提示"""
+        """后台检查 dsh 插件云端最新版本，旧则自动更新"""
         def worker():
             local = self._dsh_plugin_version()
             info = updater.fetch_dsh_plugin_info()
             if info.get("error"):
+                self.logging("[dsh插件] 检查更新失败：%s" % info["error"])
                 if not silent:
-                    self.logging("[dsh插件] 检查更新失败：%s" % info["error"])
+                    self._toast("dsh 插件检查更新", "连接更新源失败：\n%s" % info["error"], error=True)
                 return
             latest = info.get("latest", "")
             if not latest:
+                if not silent:
+                    self._toast("dsh 插件检查更新", "云端清单缺少版本号。", error=True)
                 return
             self._dsh_plugin_latest = info
             self.root.after(0, lambda: self._render_dsh_plugin_version(local, latest))
             if local and updater.version_gt(latest, local):
                 # 有新版：自动更新（下载覆盖内嵌插件源）
                 self.logging("[dsh插件] 发现新版本 v%s（本地 v%s），开始自动更新..." % (latest, local))
+                if not silent:
+                    self._toast("dsh 插件有新版本", "发现 v%s（本地 v%s），正在自动下载最新插件包..." % (latest, local))
                 self._auto_update_dsh_plugin(info)
             else:
+                self.logging("[dsh插件] 已是最新版本 v%s" % (local or latest))
                 if not silent:
-                    self.logging("[dsh插件] 已是最新版本 v%s" % local)
+                    self._toast("dsh 插件检查更新", "已是最新版本 v%s。" % (local or latest))
         threading.Thread(target=worker, daemon=True).start()
 
     def _auto_update_dsh_plugin(self, info):

@@ -18,7 +18,7 @@ import urllib.parse
 import urllib.error
 
 
-APP_VERSION = "2.5.8"
+APP_VERSION = "2.5.9"
 APP_TITLE = "生蚝破甲"
 
 UPDATE_URL = "https://shenhaox.com/downloads/update.json"
@@ -38,6 +38,15 @@ _CHUNK_SIZE = 128 * 1024
 
 # 内置版本更新日志（离线可读，检查更新后与云端 update.json 的 changelog 自动合并）
 LOCAL_CHANGELOG = [
+    {
+        "version": "2.5.9",
+        "date": "2026-12-23",
+        "tag": "最新",
+        "title": "dsh 插件检查更新弹窗反馈优化",
+        "changes": [
+            "dsh 插件「↻ 检查更新」补弹窗反馈：已是最新 / 发现新版 / 连接失败 三种结果都弹提示，不再只写日志导致「点了没反应」。",
+        ],
+    },
     {
         "version": "2.5.8",
         "date": "2026-12-23",
