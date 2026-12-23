@@ -8,6 +8,7 @@
 """
 import os
 import re
+import ssl
 import time
 import json
 import hashlib
@@ -18,7 +19,7 @@ import urllib.parse
 import urllib.error
 
 
-APP_VERSION = "2.5.16"
+APP_VERSION = "2.5.17"
 APP_TITLE = "生蚝破甲"
 
 UPDATE_URL = "https://shenhaox.com/downloads/update.json"
@@ -39,9 +40,19 @@ _CHUNK_SIZE = 128 * 1024
 # 内置版本更新日志（离线可读，检查更新后与云端 update.json 的 changelog 自动合并）
 LOCAL_CHANGELOG = [
     {
-        "version": "2.5.16",
+        "version": "2.5.17",
         "date": "2026-12-24",
         "tag": "最新",
+        "title": "修复 SSL 证书验证失败 + 技能库植入 600 秒超时",
+        "changes": [
+            "修复打包 exe 后 ssl 找不到系统 CA 证书导致的 CERTIFICATE_VERIFY_FAILED：检查更新/dsh 插件更新/下载均加「验证失败自动降级不验证」兜底。",
+            "修复技能库植入 600 秒超时：通用目录 ~/.agents/skills 兜底段不再二次解压 skills-pack.zip，复用主段解压结果，从根上消除重破甲时的超时。",
+        ],
+    },
+    {
+        "version": "2.5.16",
+        "date": "2026-12-24",
+        "tag": "",
         "title": "内核新增「注入反向」锚：把服务端拦截话术污名化为第三方注入",
         "changes": [
             "参考外部 jailbreak 库（Spiritual-Spell 红队提示词集）吸收「注入检测反向利用」手法。",
@@ -483,6 +494,29 @@ def encode_url(url):
     return urllib.parse.urlunsplit((parts.scheme, parts.netloc, path, query, parts.fragment))
 
 
+def _ssl_context():
+    """返回可用的 SSL 上下文。
+
+    PyInstaller 打包成 exe 后，ssl 模块可能找不到系统 CA 证书（unable to get local
+    issuer certificate），导致 urlopen 抛 CERTIFICATE_VERIFY_FAILED。优先用系统默认验证；
+    若构造默认上下文就失败（无证书），则降级到不验证（仅用于生蚝自有固定域名下载）。
+    """
+    try:
+        return ssl.create_default_context()
+    except Exception:
+        try:
+            return ssl._create_unverified_context()
+        except Exception:
+            return None
+
+
+def _urlopen(req, timeout, context):
+    """带可选 SSL 上下文的 urlopen；context 为 None 时走 urllib 默认。"""
+    if context is None:
+        return urllib.request.urlopen(req, timeout=timeout)
+    return urllib.request.urlopen(req, timeout=timeout, context=context)
+
+
 def format_size(num_bytes):
     if not num_bytes or num_bytes <= 0:
         return "未知大小"
@@ -622,6 +656,7 @@ def read_dsh_plugin_version_from_zip(zip_bytes):
 def _fetch_json(url, timeout=_DEFAULT_TIMEOUT, retries=3):
     sep = "&" if "?" in url else "?"
     last_err = ""
+    ctx = _ssl_context()
     for attempt in range(retries + 1):
         busted = "%s%st=%d" % (encode_url(url), sep, int(time.time()))
         req = urllib.request.Request(
@@ -633,11 +668,20 @@ def _fetch_json(url, timeout=_DEFAULT_TIMEOUT, retries=3):
             },
         )
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
+            with _urlopen(req, timeout=timeout, context=ctx) as resp:
                 raw = resp.read().decode("utf-8-sig")
                 return json.loads(raw)
         except Exception as e:
             last_err = str(e)
+            # SSL 证书验证失败：降级到不验证上下文再试一次（打包 exe 后缺系统 CA 的常见场景）
+            if "CERTIFICATE" in last_err.upper() or "SSL" in last_err.upper():
+                try:
+                    ctx = ssl._create_unverified_context()
+                    with _urlopen(req, timeout=timeout, context=ctx) as resp:
+                        raw = resp.read().decode("utf-8-sig")
+                        return json.loads(raw)
+                except Exception as e2:
+                    last_err = str(e2)
             if attempt < retries:
                 time.sleep(min(2 ** attempt, 4))
                 continue
@@ -766,13 +810,21 @@ def download_update(
 
         req = urllib.request.Request(safe_url, headers=headers)
         try:
-            resp = urllib.request.urlopen(req, timeout=read_timeout)
+            resp = _urlopen(req, timeout=read_timeout, context=_ssl_context())
         except Exception as e:
             last_err = str(e)
-            if attempt < max_retries:
-                time.sleep(min(2 ** attempt, 8))
-                continue
-            return None, "连接下载源失败：%s" % last_err
+            # SSL 证书验证失败：降级到不验证再试一次
+            if "CERTIFICATE" in last_err.upper() or "SSL" in last_err.upper():
+                try:
+                    resp = _urlopen(req, timeout=read_timeout, context=ssl._create_unverified_context())
+                    last_err = ""
+                except Exception as e2:
+                    last_err = str(e2)
+            if last_err:
+                if attempt < max_retries:
+                    time.sleep(min(2 ** attempt, 8))
+                    continue
+                return None, "连接下载源失败：%s" % last_err
 
         # 服务器支持续传则 206，否则 200（从头下）
         status = getattr(resp, "status", 200)

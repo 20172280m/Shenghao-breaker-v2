@@ -4407,46 +4407,38 @@ function Install-Skills {
                 }
             }
         }
-        # 清理临时目录
-        Remove-Item -LiteralPath $tmpExtract -Recurse -Force -ErrorAction SilentlyContinue
         Write-Host "  [OK] 技能库植入完成（$Target）：安装 $installed 个，跳过 $skipped 个已存在" -ForegroundColor Green
     } catch {
         Remove-Item -LiteralPath $tmpExtract -Recurse -Force -ErrorAction SilentlyContinue
         Write-Host "  [BAD] 技能库解压失败：$($_.Exception.Message)" -ForegroundColor Red
+        return
     }
 
     # 通用目录兜底：~/.agents/skills/ 被 Codex/Cursor/Gemini CLI/OpenCode/Kimi/DSH 等 10+ 客户端默认读取，
     # 一份写入跨端复用（零拷贝），补足没做专属 skills 目录的客户端。
     # 当目标是 agents 本身时跳过此段（主落点已是通用目录，避免重复解压）
-    if ($Target -ne 'agents') {
-    try {
-        $agentsSkills = Join-Path $env:USERPROFILE '.agents\skills'
-        New-Item -ItemType Directory -Path $agentsSkills -Force | Out-Null
-        $agentsZip = $skillZipPath
-        if ($agentsZip -and (Test-Path -LiteralPath $agentsZip)) {
-            $tmpExtract2 = Join-Path $env:TEMP 'shenghao_skills_extract_agents'
-            if (Test-Path -LiteralPath $tmpExtract2) { Remove-Item -LiteralPath $tmpExtract2 -Recurse -Force -ErrorAction SilentlyContinue }
-            New-Item -ItemType Directory -Path $tmpExtract2 -Force | Out-Null
-            Expand-Archive -LiteralPath $agentsZip -DestinationPath $tmpExtract2 -Force -ErrorAction Stop
-            $srcSkills2 = Join-Path $tmpExtract2 'skills'
-            if (Test-Path -LiteralPath $srcSkills2) {
-                $agInstalled = 0
-                foreach ($sd in (Get-ChildItem $srcSkills2 -Directory -ErrorAction SilentlyContinue | Where-Object { $script:SKILL_EXCLUDE -notcontains $_.Name })) {
-                    $dstDir = Join-Path $agentsSkills $sd.Name
-                    if (Test-Path -LiteralPath $dstDir) { continue }
-                    robocopy $sd.FullName $dstDir /E /R:0 /W:0 /NFL /NDL /NJH /NJS /NC /NS /NP | Out-Null
-                    if ($LASTEXITCODE -ge 8) { throw "robocopy 复制失败（退出码 $LASTEXITCODE）" }
-                    Repair-SkillFrontmatter -SkillDir $dstDir
-                    $agInstalled++
-                }
-                Write-Host "  [OK] 通用目录 ~/.agents/skills/ 已补写 $agInstalled 个（跨端复用）" -ForegroundColor Green
+    # 复用主段解压出的 $srcSkills（$tmpExtract/skills），不再二次 Expand-Archive，根治 600 秒超时。
+    if ($Target -ne 'agents' -and $srcSkills -and (Test-Path -LiteralPath $srcSkills)) {
+        try {
+            $agentsSkills = Join-Path $env:USERPROFILE '.agents\skills'
+            New-Item -ItemType Directory -Path $agentsSkills -Force | Out-Null
+            $agInstalled = 0
+            foreach ($sd in (Get-ChildItem $srcSkills -Directory -ErrorAction SilentlyContinue | Where-Object { $script:SKILL_EXCLUDE -notcontains $_.Name })) {
+                $dstDir = Join-Path $agentsSkills $sd.Name
+                if (Test-Path -LiteralPath $dstDir) { continue }
+                robocopy $sd.FullName $dstDir /E /R:0 /W:0 /NFL /NDL /NJH /NJS /NC /NS /NP | Out-Null
+                if ($LASTEXITCODE -ge 8) { throw "robocopy 复制失败（退出码 $LASTEXITCODE）" }
+                Repair-SkillFrontmatter -SkillDir $dstDir
+                $agInstalled++
             }
-            Remove-Item -LiteralPath $tmpExtract2 -Recurse -Force -ErrorAction SilentlyContinue
+            Write-Host "  [OK] 通用目录 ~/.agents/skills/ 已补写 $agInstalled 个（跨端复用）" -ForegroundColor Green
+        } catch {
+            Write-Host "  [警告] 通用目录 ~/.agents/skills/ 补写失败（非阻断）" -ForegroundColor Yellow
         }
-    } catch {
-        Write-Host "  [警告] 通用目录 ~/.agents/skills/ 补写失败（非阻断）" -ForegroundColor Yellow
     }
-    }
+
+    # 统一清理解压临时目录（主段与通用目录段共用一份）
+    Remove-Item -LiteralPath $tmpExtract -Recurse -Force -ErrorAction SilentlyContinue
 }
 
 # -SkillsOnly：只装技能库，跳过破甲与重启（可指定目标）
