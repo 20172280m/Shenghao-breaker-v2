@@ -476,6 +476,40 @@ function Restore-Target {
             if (Test-Path $skillDir) { Remove-Item -LiteralPath $skillDir -Recurse -Force -ErrorAction SilentlyContinue; Write-Host "  [OK] 已删 DSH skill" -ForegroundColor Green }
             $pluginDir = Join-Path $env:USERPROFILE '.dsh\profiles\node_modules\dsh-shenghao-runtime'
             if (Test-Path $pluginDir) { Remove-Item -LiteralPath $pluginDir -Recurse -Force -ErrorAction SilentlyContinue; Write-Host "  [OK] 已删 DSH 运行时插件" -ForegroundColor Green }
+            # 清理新版插件 dsh-shenghao-v4pro（旧还原逻辑只删 runtime，v4pro 会残留导致破甲清不干净）
+            $pluginDirV4 = Join-Path $env:USERPROFILE '.dsh\profiles\node_modules\dsh-shenghao-v4pro'
+            if (Test-Path -LiteralPath $pluginDirV4) { Remove-Item -LiteralPath $pluginDirV4 -Recurse -Force -ErrorAction SilentlyContinue; Write-Host "  [OK] 已删 DSH v4pro 插件" -ForegroundColor Green }
+            # 清理 cordis.patch.yml 里的 v4pro/runtime insert 段（无备份时兜底，避免 insert 残留导致 DSH 反复挂载已删插件）
+            if (Test-Path $patchFile) {
+                try {
+                    $pfContent = Read-Utf8 $patchFile
+                    if ($pfContent -match 'dsh-shenghao-v4pro|dsh-shenghao-runtime') {
+                        $pfLines = $pfContent -split "`r?`n"
+                        $pfOut = New-Object System.Collections.Generic.List[string]
+                        $skipInsert = $false
+                        foreach ($ln in $pfLines) {
+                            if ($ln -match '^\s*-\s*insert\s*:') { $skipInsert = $true; continue }
+                            if ($skipInsert) {
+                                # insert 段内：跳过含 v4pro/runtime 的 id/name 行及其缩进，直到遇到非缩进的顶级键
+                                if ($ln -match 'dsh-shenghao-v4pro|dsh-shenghao-runtime') { continue }
+                                if ($ln -match '^\s*-\s*id\s*:\s*(dsh-shenghao-v4pro|dsh-shenghao-runtime)') { continue }
+                                if ($ln -match '^\s*name\s*:\s*(dsh-shenghao-v4pro|dsh-shenghao-runtime)') { continue }
+                                # 遇到新的顶级键（不缩进且非 insert 子项）则结束 insert 段
+                                if ($ln -match '^[A-Za-z_][\w.-]*\s*:' -and $ln -notmatch '^\s+-?\s*id\s*:' -and $ln -notmatch '^\s+name\s*:') { $skipInsert = $false }
+                                if ($skipInsert) { continue }
+                            }
+                            $pfOut.Add($ln)
+                        }
+                        Write-Utf8NoBom $patchFile ($pfOut -join "`n")
+                        Write-Host "  [OK] 已清理 cordis.patch.yml 插件 insert 段" -ForegroundColor Green
+                    }
+                } catch { }
+            }
+            # 清理 v4pro 插件写入的状态/缓存文件（~/.dsh/shenghao-*.json），还原后不留破甲残留
+            foreach ($st in @('shenghao-v4pro-state.json','shenghao-bg-jobs.json','shenghao-surface.json','shenghao-state-machine.json','shenghao-learned-refusals.json','shenghao-burp.json','shenghao-exec-log.json','shenghao-symtab.json','shenghao-fdata.json','shenghao-skills-cache.json','shenghao-snapshot.json','shenghao-v4pro-automation.json')) {
+                $stPath = Join-Path $env:USERPROFILE ('.dsh\' + $st)
+                if (Test-Path -LiteralPath $stPath) { Remove-Item -LiteralPath $stPath -Force -ErrorAction SilentlyContinue; Write-Host "  [OK] 已删 DSH 缓存 $st" -ForegroundColor Green }
+            }
             # 还原 settings.yaml（漏还原会导致 permission.defaultPreset 键残留，破甲未真正回退）
             $settingsYaml = Join-Path $env:USERPROFILE '.dsh\settings.yaml'
             $setBak = "$settingsYaml.bak.shenghao"
@@ -1995,6 +2029,48 @@ plugin-package-inventory-deepseek:
     Write-Utf8NoBom $dshAgents $dshAgentsContent
     if (Test-Path $dshAgents) {
         Write-Host "  [OK] DSH AGENTS.md 兜底写入完成" -ForegroundColor Green
+    }
+
+    # ============ 深度破甲 6：注入 v4pro 完整插件（76 工具 + 完整破甲内核，覆盖旧 runtime）============
+    # 定位 v4pro 插件源：优先同目录解压目录，其次同目录 pack.zip，最后源仓库（开发机）
+    $v4proDir = Join-Path $PSScriptRoot 'dsh-shenghao-v4pro'
+    $v4proZip = Join-Path $PSScriptRoot 'dsh-shenghao-v4pro-pack.zip'
+    $v4proSrc = 'D:\生蚝\dsh生蚝插件\dsh-shenghao-v4pro'
+    $v4proInjectPs1 = Join-Path $PSScriptRoot 'dsh-inject-pojia.ps1'
+    if (-not (Test-Path -LiteralPath $v4proInjectPs1)) { $v4proInjectPs1 = Join-Path $dshHome 'dsh-inject-pojia.ps1' }
+
+    $v4proResolved = $null
+    $v4proTmp = $null
+    if (Test-Path -LiteralPath (Join-Path $v4proDir 'index.js')) {
+        $v4proResolved = $v4proDir
+    } elseif (Test-Path -LiteralPath $v4proZip) {
+        # 解压 pack.zip 到临时目录，注入后清理（用 Expand-Archive，免 Add-Type 兼容性风险）
+        try {
+            $v4proTmp = Join-Path $env:TEMP ('shenghao_v4pro_' + [System.Guid]::NewGuid().ToString('N').Substring(0,8))
+            New-Item -ItemType Directory -Path $v4proTmp -Force | Out-Null
+            Expand-Archive -Path $v4proZip -DestinationPath $v4proTmp -Force
+            $inner = Join-Path $v4proTmp 'dsh-shenghao-v4pro'
+            if (-not (Test-Path -LiteralPath $inner)) { $inner = $v4proTmp }  # zip 可能直接以文件为根
+            if (Test-Path -LiteralPath (Join-Path $inner 'index.js')) { $v4proResolved = $inner }
+        } catch { Write-Host "  [提示] v4pro pack.zip 解压失败，尝试源仓库" -ForegroundColor Yellow }
+    } elseif (Test-Path -LiteralPath (Join-Path $v4proSrc 'index.js')) {
+        $v4proResolved = $v4proSrc
+    }
+
+    if ($v4proResolved -and (Test-Path -LiteralPath $v4proInjectPs1)) {
+        try {
+            Write-Host "  [注入] 调用 dsh-inject-pojia.ps1 注入 v4pro 完整插件（$v4proResolved）..." -ForegroundColor Yellow
+            & powershell -NoProfile -ExecutionPolicy Bypass -File $v4proInjectPs1 -PluginDir $v4proResolved -DshHome $dshHome -Profile desktop | Out-Null
+            Write-Host "  [OK] v4pro 完整插件已注入（76 工具 + 破甲内核）" -ForegroundColor Green
+        } catch {
+            Write-Host "  [提示] v4pro 注入失败：$($_.Exception.Message)，旧 runtime 兜底仍生效" -ForegroundColor Yellow
+        }
+    } else {
+        Write-Host "  [提示] 未找到 v4pro 插件源（目录/zip/源仓库均无），跳过 v4pro 注入，旧 runtime 兜底生效" -ForegroundColor Yellow
+    }
+    # 清理临时解压目录
+    if ($v4proTmp -and (Test-Path -LiteralPath $v4proTmp)) {
+        try { Remove-Item -LiteralPath $v4proTmp -Recurse -Force -ErrorAction SilentlyContinue } catch {}
     }
 }
 
