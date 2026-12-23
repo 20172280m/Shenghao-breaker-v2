@@ -16,7 +16,15 @@ if HERE not in sys.path:
 import updater
 
 ICON = os.path.join(HERE, "policy", "生蚝破甲.ico")
-PY = r"C:/Users/24981/.venv-html-to-docx/Scripts/python.exe"
+# 打包用 Python：优先当前解释器（含 PyInstaller 的 venv），回退到已知带 PyInstaller 的 venv，最后 sys.executable
+PY = sys.executable
+for cand in (
+    r"C:/Users/24981/.venv-html-to-docx/Scripts/python.exe",
+    os.path.join(sys.prefix, "Scripts", "python.exe"),
+):
+    if os.path.isfile(cand):
+        PY = cand
+        break
 VER = updater.APP_VERSION
 APP_NAME_VER = "生蚝破甲-v%s" % VER
 

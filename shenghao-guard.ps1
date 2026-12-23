@@ -248,7 +248,8 @@ function Install-GuardTask {
         $tDaily  = New-ScheduledTaskTrigger -Daily -At 9am
         # 去掉「注册后 2 分钟立即触发」：避免每次破甲后马上对全目标扫一遍（正是「破WorkBuddy打开DSH」的导火索）。
         # 守护节奏收敛为「开机 + 每日 09:00」，配合「未破甲 SKIP + 自愈不重启」双保险，不再跨目标误拉起进程。
-        Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $tLogon,$tDaily -Description '生蚝破甲守护引擎：客户端升级后自动自愈' -Force | Out-Null
+        $principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Highest
+        Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $tLogon,$tDaily -Principal $principal -Description '生蚝破甲守护引擎：客户端升级后自动自愈' -Force | Out-Null
         Write-Host "  [OK] 守护计划任务已注册：$TaskName（开机自启 + 每日09:00）" -ForegroundColor Green
         Write-GuardLog 'OK' 'guard' '计划任务已注册'
         return $true
