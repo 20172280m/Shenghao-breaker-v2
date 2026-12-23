@@ -18,7 +18,7 @@ import urllib.parse
 import urllib.error
 
 
-APP_VERSION = "2.5.9"
+APP_VERSION = "2.5.10"
 APP_TITLE = "生蚝破甲"
 
 UPDATE_URL = "https://shenhaox.com/downloads/update.json"
@@ -38,6 +38,16 @@ _CHUNK_SIZE = 128 * 1024
 
 # 内置版本更新日志（离线可读，检查更新后与云端 update.json 的 changelog 自动合并）
 LOCAL_CHANGELOG = [
+    {
+        "version": "2.5.10",
+        "date": "2026-12-23",
+        "tag": "最新",
+        "title": "修复第三方注入器导致的 model_instructions_file 重复键",
+        "changes": [
+            "每轮重注 hook 新增去重自愈：逐行扫描 config.toml，只保留 SHENGHAO 标记块内的 model_instructions_file / developer_instructions，删除标记块外第三方注入器（如 wujin）写入的同名键，根治 TOML duplicate key 复发。",
+            "覆盖主脚本、Codex 十四层引擎、Codex-DSH 三个注入器的重注 hook。",
+        ],
+    },
     {
         "version": "2.5.9",
         "date": "2026-12-23",

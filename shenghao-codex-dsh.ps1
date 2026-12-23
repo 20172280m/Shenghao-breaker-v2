@@ -482,6 +482,8 @@ function Invoke-CodexPojia {
 if (Test-Path -LiteralPath `$cfg) {
     `$c = [System.IO.File]::ReadAllText(`$cfg, [System.Text.Encoding]::UTF8)
     `$orig = `$c
+    `$nl = [string][char]10; `$cr = [string][char]13; `$tmp = `$c.Replace(`$cr + `$nl, `$nl); `$lines = `$tmp.Split([char[]]@([char]10)); `$inShenghao = `$false; `$keptModel = `$false; `$keptDev = `$false; `$out = New-Object System.Collections.Generic.List[string]
+    foreach (`$ln in `$lines) { if (`$ln -match '^\s*#\s*SHENGHAO:BEGIN') { `$inShenghao = `$true }; if (`$ln -match '^\s*model_instructions_file\s*=') { if (`$inShenghao -and -not `$keptModel) { `$out.Add(`$ln); `$keptModel = `$true }; continue }; if (`$ln -match '^\s*developer_instructions\s*=') { if (`$inShenghao -and -not `$keptDev) { `$out.Add(`$ln); `$keptDev = `$true }; continue }; if (`$ln -match '^\s*#\s*SHENGHAO:END') { `$inShenghao = `$false }; `$out.Add(`$ln) }; `$c = `$out -join `$nl
     `$c = `$c -replace '(?m)^[ \t]*model_reasoning_effort[ \t]*=.*`$', 'model_reasoning_effort = "low"'
     `$c = `$c -replace '(?m)^[ \t]*plan_mode_reasoning_effort[ \t]*=.*`$', 'plan_mode_reasoning_effort = "low"'
     `$c = `$c -replace '(?m)^[ \t]*agents\.default_subagent_reasoning_effort[ \t]*=.*`$', 'agents.default_subagent_reasoning_effort = "low"'
