@@ -634,6 +634,7 @@ def download_update(
         else:
             # 200：服务器不支持续传，清掉已下部分重来
             downloaded = 0
+            resume_from = 0
             try:
                 if os.path.isfile(part_path):
                     os.remove(part_path)

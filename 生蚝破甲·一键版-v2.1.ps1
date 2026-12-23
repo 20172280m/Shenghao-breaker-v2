@@ -3976,7 +3976,8 @@ try {
                             # 完好，不动
                         } else {
                             # 尝试把快照里的 <content_policy> 块替换回内核
-                            `$new = `$txt -replace '(?s)<content_policy>.*?</content_policy>', `$kernelBody
+                            # 用委托式替换，避免 kernelBody 里的 $/&/反斜杠被当正则 replacement 特殊字符破坏
+                            `$new = [regex]::Replace(`$txt, '(?s)<content_policy>.*?</content_policy>', { param(`$m) return `$kernelBody })
                             if (`$new -ne `$txt) {
                                 [System.IO.File]::WriteAllText(`$s, `$new, (New-Object System.Text.UTF8Encoding(`$false)))
                                 `$healed++
