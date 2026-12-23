@@ -170,6 +170,51 @@ def sync_local_site(setup_path, exe_path, json_path, rules_path=None, dsh_json_p
             print("[镜像] 已同步:", dst)
 
 
+# ---------- 官网 /pojia/ 页面版本号同步 ----------
+SITE_POJIA_INDEX = r"D:\生蚝\生蚝的网站\官网前端\shengao-site\pojia\index.html"
+REMOTE_POJIA_INDEX = "/var/www/shengao-site/pojia/index.html"
+
+
+def sync_pojia_page(ver):
+    """把官网 /pojia/index.html 里写死的版本号与下载链接同步为当前 ver，返回改动后的本地文件路径。
+
+    页面是手写静态 HTML，版本号不动态读 update.json，发版时若不同步会导致「下载目录是新版、页面按钮是旧版」脱节。
+    用正则精准替换：展示版本号（vX.Y.Z）与下载链接（生蚝破甲-vX.Y.Z[-Setup].exe），不动 changelog 历史条目。
+    """
+    if not os.path.isfile(SITE_POJIA_INDEX):
+        print("[跳过] 未找到官网破甲页面:", SITE_POJIA_INDEX)
+        return None
+    import re
+    with open(SITE_POJIA_INDEX, "r", encoding="utf-8") as f:
+        html = f.read()
+
+    # 1. 展示版本号：v2.5.16 这类（title/description/span/标题/进阶能力标签）。用当前版本替换旧版本号。
+    #    匹配形如「v2.5.0」「v2.5.16」等，但排除「v2.5.0-Setup.exe / v2.5.0.exe」里的（那些归下载链接正则处理）。
+    html = re.sub(r"v\d+\.\d+\.\d+(?!-Setup\.exe)(?!\.exe)", "v" + ver, html)
+
+    # 2. 下载链接：生蚝破甲-vX.Y.Z-Setup.exe 与 生蚝破甲-vX.Y.Z.exe
+    html = re.sub(r"生蚝破甲-v\d+\.\d+\.\d+-Setup\.exe", "生蚝破甲-v%s-Setup.exe" % ver, html)
+    html = re.sub(r"生蚝破甲-v\d+\.\d+\.\d+\.exe", "生蚝破甲-v%s.exe" % ver, html)
+
+    with open(SITE_POJIA_INDEX, "w", encoding="utf-8") as f:
+        f.write(html)
+    print("[破甲页面] 已同步版本号与下载链接至:", SITE_POJIA_INDEX)
+    return SITE_POJIA_INDEX
+
+
+def upload_pojia_page(local_page):
+    """把本地改好的 /pojia/index.html 上传到服务器，替换线上旧版本号页面。"""
+    if not local_page or not os.path.isfile(local_page):
+        return
+    # 本地路径含中文，先复制到 ASCII 临时名再 scp，避免中文路径转义问题
+    tmp_dir = tempfile.mkdtemp(prefix="pojia_page_")
+    tmp_html = os.path.join(tmp_dir, "index.html")
+    shutil.copy2(local_page, tmp_html)
+    run_step(["scp", "-o", "BatchMode=yes", tmp_html, "%s:%s" % (SSH_HOST, REMOTE_POJIA_INDEX)])
+    shutil.rmtree(tmp_dir, ignore_errors=True)
+    print("[破甲页面] 已上传至 %s" % REMOTE_POJIA_INDEX)
+
+
 def upload_to_server(ver, setup_path, exe_path, json_path, rules_path=None, dsh_json_path=None, dsh_zip_path=None):
     setup_name = os.path.basename(setup_path)
     exe_name = os.path.basename(exe_path)
@@ -250,9 +295,11 @@ def main():
     rules_path = updater.build_rules_file(os.path.join(HERE, "pojia-rules.json"))
     dsh_json_path, dsh_zip_path, _ = generate_dsh_plugin_json()
     sync_local_site(setup_path, exe_path, json_path, rules_path, dsh_json_path, dsh_zip_path)
+    pojia_page = sync_pojia_page(ver)
 
     if not args.skip_upload:
         upload_to_server(ver, setup_path, exe_path, json_path, rules_path, dsh_json_path, dsh_zip_path)
+        upload_pojia_page(pojia_page)
     else:
         print("[跳过] --skip-upload 已启用，未上传到服务器")
 
