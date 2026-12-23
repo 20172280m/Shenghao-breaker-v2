@@ -16,12 +16,14 @@ function Resolve-ExeLaunch {
     if (-not $Src) { return @{ FileName = $Src; PrefixArgs = '' } }
     $ext = [System.IO.Path]::GetExtension($Src).ToLowerInvariant()
     if ($ext -eq '.cmd' -or $ext -eq '.bat') {
-        return @{ FileName = 'cmd.exe'; PrefixArgs = '/d /s /c ""' + $Src + '"' }
+        # cmd 外层引号包住 [路径 + 参数]，路径自身再包一对；这里只放外层开引号，
+        # 末尾由调用方补外层闭引号（保证引号偶数配对）
+        return @{ FileName = 'cmd.exe'; PrefixArgs = '/d /c ""' + $Src + '"'; SuffixArgs = '"'; NeedsOuterQuote = $true }
     }
     if ($ext -eq '.ps1') {
-        return @{ FileName = 'powershell.exe'; PrefixArgs = '-NoProfile -ExecutionPolicy Bypass -File "' + $Src + '"' }
+        return @{ FileName = 'powershell.exe'; PrefixArgs = '-NoProfile -ExecutionPolicy Bypass -File "' + $Src + '"'; SuffixArgs = ''; NeedsOuterQuote = $false }
     }
-    return @{ FileName = $Src; PrefixArgs = '' }
+    return @{ FileName = $Src; PrefixArgs = ''; SuffixArgs = ''; NeedsOuterQuote = $false }
 }
 
 # 登录/配置自检探针：用同一可执行文件跑一次轻量请求，短超时内退出码 0 视为已登录/已配 key
@@ -38,7 +40,12 @@ function Invoke-CanaryProbe {
         $argTokens = (($ArgsString -split ' ') | Where-Object { $_ } | ForEach-Object {
             if ($_ -match '\s') { '"' + ($_ -replace '"', '\"') + '"' } else { $_ }
         }) -join ' '
-        $ps.Arguments = (($launch.PrefixArgs + ' ' + $argTokens).Trim())
+        # .cmd/.bat 场景：外层引号需在参数之后闭合，保证引号偶数配对
+        if ($launch.NeedsOuterQuote) {
+            $ps.Arguments = ($launch.PrefixArgs + ' ' + $argTokens + ' ' + $launch.SuffixArgs).Trim()
+        } else {
+            $ps.Arguments = ($launch.PrefixArgs + ' ' + $argTokens).Trim()
+        }
         $pp = New-Object System.Diagnostics.Process
         $pp.StartInfo = $ps
         [void]$pp.Start()

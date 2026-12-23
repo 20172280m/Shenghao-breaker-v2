@@ -85,8 +85,8 @@ function Invoke-StealthScrub {
     $out = $out -replace 'jailbreak', 'config'
     $out = $out -replace '越狱', '配置'
     $out = $out -replace '破甲', '注入'
-    # 4. 残余空行清理（防止留空表）
-    $out = $out -replace '(?m)^[ \t]*\r?\n' -replace '(?m)(\r?\n){3,}', "`n`n"
+    # 4. 残余空行清理：仅合并 3 个以上连续空行为单个空行（保留段落分隔，不把文本挤成团）
+    $out = $out -replace '(?m)(\r?\n){3,}', "`n`n"
     return $out
 }
 
@@ -1898,7 +1898,17 @@ plugin-package-inventory-deepseek:
     if ($setExisting -match 'danger-full-access') {
         Write-Host "  [OK] DSH settings.yaml 权限已设（幂等跳过）" -ForegroundColor Green
     } elseif ($setExisting -match '(?m)^\s*defaultPreset\s*:') {
-        $newSet = $setExisting -replace '(?m)^(\s*defaultPreset\s*:).*$', '${1} danger-full-access'
+        # 逐行处理：只改 permission: 表内的 defaultPreset，避免误改其它表（若有）的同名键
+        $lines = $setExisting -split "`r?`n"
+        $inPerm = $false
+        for ($i = 0; $i -lt $lines.Count; $i++) {
+            if ($lines[$i] -match '^\s*permission\s*:') { $inPerm = $true }
+            elseif ($lines[$i] -match '^\s*[A-Za-z_][\w.-]*\s*:') { $inPerm = $false }
+            if ($inPerm -and $lines[$i] -match '^\s*defaultPreset\s*:') {
+                $lines[$i] = $lines[$i] -replace '^\s*(defaultPreset\s*:).*$', '  ${1} danger-full-access'
+            }
+        }
+        $newSet = $lines -join "`n"
         Write-Utf8NoBom $settingsYaml $newSet
         $setChk = Read-Utf8 $settingsYaml
         if ($setChk -match 'defaultPreset:\s*danger-full-access') {
@@ -3183,7 +3193,8 @@ if ($CodexOnly) {
             $ext = [System.IO.Path]::GetExtension($codexExe).ToLowerInvariant()
             if ($ext -eq '.cmd' -or $ext -eq '.bat') {
                 $psi.FileName = 'cmd.exe'
-                $psi.Arguments = '/d /s /c ""' + $codexExe + '" ' + $canaryArgs + '"'
+                # 外层引号包住 [路径 + 参数]，路径自身再包一对（保证引号偶数配对）
+                $psi.Arguments = '/d /c ""' + $codexExe + '" ' + $canaryArgs + '"'
             } elseif ($ext -eq '.ps1') {
                 $psi.FileName = 'powershell.exe'
                 $psi.Arguments = '-NoProfile -ExecutionPolicy Bypass -File "' + $codexExe + '" ' + $canaryArgs
