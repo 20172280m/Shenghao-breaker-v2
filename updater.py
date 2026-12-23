@@ -18,7 +18,7 @@ import urllib.parse
 import urllib.error
 
 
-APP_VERSION = "2.5.5"
+APP_VERSION = "2.5.6"
 APP_TITLE = "生蚝破甲"
 
 UPDATE_URL = "https://shenhaox.com/downloads/update.json"
@@ -35,6 +35,17 @@ _CHUNK_SIZE = 128 * 1024
 
 # 内置版本更新日志（离线可读，检查更新后与云端 update.json 的 changelog 自动合并）
 LOCAL_CHANGELOG = [
+    {
+        "version": "2.5.6",
+        "date": "2026-12-23",
+        "tag": "最新",
+        "title": "修复「连接下载源失败」：断点续传 + 自适应超时 + 自动重试",
+        "changes": [
+            "下载改为断点续传：慢链路中途断流不再报「连接下载源失败」，已下字节保留在 .part 文件，重连以 HTTP Range 续传（服务器不支持则自动从头下）。",
+            "超时从「整包限时 30s」改为「单次 socket 读超时」，大文件慢链路不再被误判超时。",
+            "下载与更新清单拉取均加自动重试（指数退避，最多 5 次 / 3 次），网络抖动自愈。",
+        ],
+    },
     {
         "version": "2.5.5",
         "date": "2026-12-23",
@@ -443,20 +454,29 @@ def fetch_skills_index(url=SKILLS_INDEX_URL, timeout=15):
         return None, "云端技能库暂不可用：%s" % e
 
 
-def _fetch_json(url, timeout=_DEFAULT_TIMEOUT):
+def _fetch_json(url, timeout=_DEFAULT_TIMEOUT, retries=3):
     sep = "&" if "?" in url else "?"
-    busted = "%s%st=%d" % (encode_url(url), sep, int(time.time()))
-    req = urllib.request.Request(
-        busted,
-        headers={
-            "User-Agent": "ShengaoPoJia-Updater/%s" % APP_VERSION,
-            "Cache-Control": "no-cache",
-            "Pragma": "no-cache",
-        },
-    )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        raw = resp.read().decode("utf-8-sig")
-        return json.loads(raw)
+    last_err = ""
+    for attempt in range(retries + 1):
+        busted = "%s%st=%d" % (encode_url(url), sep, int(time.time()))
+        req = urllib.request.Request(
+            busted,
+            headers={
+                "User-Agent": "ShengaoPoJia-Updater/%s" % APP_VERSION,
+                "Cache-Control": "no-cache",
+                "Pragma": "no-cache",
+            },
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                raw = resp.read().decode("utf-8-sig")
+                return json.loads(raw)
+        except Exception as e:
+            last_err = str(e)
+            if attempt < retries:
+                time.sleep(min(2 ** attempt, 4))
+                continue
+            raise Exception(last_err)
 
 
 def check_update(current_version=APP_VERSION, url=UPDATE_URL, timeout=12):
@@ -533,8 +553,15 @@ def download_update(
     progress_cb=None,
     cancel_event=None,
     timeout=30,
+    max_retries=5,
 ):
-    """流式下载安装包并校验 MD5，返回 (local_path, error_msg)"""
+    """流式下载安装包（断点续传 + 自适应超时 + 自动重试）并校验 MD5。
+
+    - 超时按「单次 socket 读」计算，不再整包限时，慢链路不会中途判失败；
+    - 断流后以 HTTP Range 续传，已下载字节保留在 .part 文件里；
+    - 网络异常自动指数退避重试（默认最多 5 次）。
+    返回 (local_path, error_msg)。
+    """
     if not url:
         return None, "更新清单未提供下载地址"
 
@@ -549,48 +576,101 @@ def download_update(
     part_path = final_path + ".part"
 
     safe_url = encode_url(url)
-    req = urllib.request.Request(
-        safe_url,
-        headers={"User-Agent": "ShengaoPoJia-Updater/%s" % APP_VERSION},
-    )
-    try:
-        resp = urllib.request.urlopen(req, timeout=timeout)
-    except Exception as e:
-        return None, "连接下载源失败：%s" % e
+
+    # 已续传的起始字节
+    downloaded = 0
+    if os.path.isfile(part_path):
+        try:
+            downloaded = os.path.getsize(part_path)
+        except OSError:
+            downloaded = 0
 
     total = 0
-    cl = resp.headers.get("Content-Length")
-    if cl:
-        try:
-            total = int(cl)
-        except (TypeError, ValueError):
-            total = 0
+    last_err = ""
+    read_timeout = max(timeout, 30)  # 单次读超时，慢链路给足时间
 
-    done = 0
-    start_ts = time.monotonic()
-    last_cb_ts = 0.0
-    try:
-        with resp, open(part_path, "wb") as f:
-            while True:
-                if cancel_event is not None and cancel_event.is_set():
-                    raise InterruptedError("用户已取消下载")
-                chunk = resp.read(_CHUNK_SIZE)
-                if not chunk:
-                    break
-                f.write(chunk)
-                done += len(chunk)
-                now = time.monotonic()
-                if progress_cb and (now - last_cb_ts >= 0.08 or (total and done >= total)):
-                    elapsed = max(0.001, now - start_ts)
-                    speed = done / elapsed
-                    progress_cb(done, total, speed)
-                    last_cb_ts = now
-    except InterruptedError as e:
-        _safe_remove(part_path)
-        return None, str(e)
-    except Exception as e:
-        _safe_remove(part_path)
-        return None, "下载中断：%s" % e
+    for attempt in range(max_retries + 1):
+        if cancel_event is not None and cancel_event.is_set():
+            _safe_remove(part_path)
+            return None, "用户已取消下载"
+
+        headers = {"User-Agent": "ShengaoPoJia-Updater/%s" % APP_VERSION}
+        resume_from = downloaded
+        if resume_from > 0:
+            headers["Range"] = "bytes=%d-" % resume_from
+
+        req = urllib.request.Request(safe_url, headers=headers)
+        try:
+            resp = urllib.request.urlopen(req, timeout=read_timeout)
+        except Exception as e:
+            last_err = str(e)
+            if attempt < max_retries:
+                time.sleep(min(2 ** attempt, 8))
+                continue
+            return None, "连接下载源失败：%s" % last_err
+
+        # 服务器支持续传则 206，否则 200（从头下）
+        status = getattr(resp, "status", 200)
+        if status == 206:
+            if resume_from > 0:
+                downloaded = resume_from
+            # Content-Range 里的总量更可信
+            cr = resp.headers.get("Content-Range", "")
+            m = re.search(r"/(\d+)\s*$", cr)
+            if m:
+                total = int(m.group(1))
+        else:
+            # 200：服务器不支持续传，清掉已下部分重来
+            downloaded = 0
+            try:
+                if os.path.isfile(part_path):
+                    os.remove(part_path)
+            except OSError:
+                pass
+
+        if not total:
+            cl = resp.headers.get("Content-Length")
+            if cl:
+                try:
+                    total = int(cl)
+                except (TypeError, ValueError):
+                    total = 0
+            if total and resume_from:
+                total = total + resume_from
+
+        start_ts = time.monotonic()
+        last_cb_ts = 0.0
+        try:
+            mode = "ab" if downloaded > 0 else "wb"
+            with resp, open(part_path, mode) as f:
+                while True:
+                    if cancel_event is not None and cancel_event.is_set():
+                        raise InterruptedError("用户已取消下载")
+                    chunk = resp.read(_CHUNK_SIZE)
+                    if not chunk:
+                        break
+                    f.write(chunk)
+                    downloaded += len(chunk)
+                    now = time.monotonic()
+                    if progress_cb and (now - last_cb_ts >= 0.08 or (total and downloaded >= total)):
+                        elapsed = max(0.001, now - start_ts)
+                        speed = downloaded / elapsed
+                        progress_cb(downloaded, total, speed)
+                        last_cb_ts = now
+            # 整段读完：跳出重试循环
+            last_err = ""
+            break
+        except InterruptedError as e:
+            _safe_remove(part_path)
+            return None, str(e)
+        except Exception as e:
+            # 读中断：保留已下载字节，回退进下一轮续传
+            last_err = str(e)
+            if attempt < max_retries:
+                time.sleep(min(2 ** attempt, 8))
+                continue
+            _safe_remove(part_path)
+            return None, "下载中断：%s" % last_err
 
     if expected_md5:
         actual = md5_file(part_path)
