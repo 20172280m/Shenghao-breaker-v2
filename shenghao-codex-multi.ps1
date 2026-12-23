@@ -104,7 +104,13 @@ function Repair-OfficialConfig {
     }
 }
 
-if ($Fix) { Repair-OfficialConfig; if (-not $List -and -not $Remove) { Say "官方 config 修复完成" Green; exit 0 } }
+if ($Fix) { Repair-OfficialConfig }
+
+# -Fix 单独用时（未显式指定 -Count）仅修复官方 config，不创建实例
+if ($Fix -and -not $PSBoundParameters.ContainsKey('Count')) {
+    Say "官方 config 修复完成" Green
+    exit 0
+}
 
 # ============================================================
 # 多开：创建 N 个独立 CODEX_HOME 实例

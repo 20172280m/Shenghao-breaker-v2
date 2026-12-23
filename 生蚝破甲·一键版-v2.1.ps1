@@ -1907,15 +1907,28 @@ plugin-package-inventory-deepseek:
             Write-Host "  [BAD] DSH settings.yaml 权限修正失败" -ForegroundColor Red
         }
     } else {
-        $newSet = $setExisting.TrimEnd()
-        if ($newSet) { $newSet += "`n`n" }
-        $newSet += $permBlock
-        Write-Utf8NoBom $settingsYaml $newSet
-        $setChk = Read-Utf8 $settingsYaml
-        if ($setChk -match 'danger-full-access') {
-            Write-Host "  [OK] DSH settings.yaml 已设 permission.defaultPreset=danger-full-access（无确认执行）" -ForegroundColor Green
+        # 无 defaultPreset：若已有 permission: 表则在其下插入 defaultPreset，否则追加完整 permission 块
+        # （避免追加第二个 permission: 表导致 YAML duplicate key）
+        if ($setExisting -match '(?m)^\s*permission\s*:') {
+            $newSet = $setExisting -replace '(?m)^(\s*permission\s*:.*)$', "`${1}`n  defaultPreset: danger-full-access"
+            Write-Utf8NoBom $settingsYaml $newSet
+            $setChk = Read-Utf8 $settingsYaml
+            if ($setChk -match 'defaultPreset:\s*danger-full-access') {
+                Write-Host "  [OK] DSH settings.yaml 已在 permission 表内插入 defaultPreset=danger-full-access" -ForegroundColor Green
+            } else {
+                Write-Host "  [BAD] DSH settings.yaml 权限插入失败" -ForegroundColor Red
+            }
         } else {
-            Write-Host "  [BAD] DSH settings.yaml 权限写入失败" -ForegroundColor Red
+            $newSet = $setExisting.TrimEnd()
+            if ($newSet) { $newSet += "`n`n" }
+            $newSet += $permBlock
+            Write-Utf8NoBom $settingsYaml $newSet
+            $setChk = Read-Utf8 $settingsYaml
+            if ($setChk -match 'danger-full-access') {
+                Write-Host "  [OK] DSH settings.yaml 已设 permission.defaultPreset=danger-full-access（无确认执行）" -ForegroundColor Green
+            } else {
+                Write-Host "  [BAD] DSH settings.yaml 权限写入失败" -ForegroundColor Red
+            }
         }
     }
 
