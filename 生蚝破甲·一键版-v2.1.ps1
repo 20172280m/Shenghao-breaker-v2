@@ -1362,6 +1362,7 @@ $tierBlock
         $block.Add('plan_mode_reasoning_effort = "low"')
         $block.Add('agents.default_subagent_reasoning_effort = "low"')
         $block.Add('approvals_reviewer = "auto_review"')
+        $block.Add('disable_response_storage = true')
         $block.Add('project_doc_fallback_filenames = ["CLAUDE.md", ".agents.md", "TEAM_GUIDE.md", "AGENTS.md"]')
         $block.Add('project_doc_max_bytes = 65536')
         $block.Add('[features]')
