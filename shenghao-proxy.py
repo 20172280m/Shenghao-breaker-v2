@@ -26,6 +26,37 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import urllib.request
 import urllib.error
 
+# 多 provider 接力：上游列表（主站 → 备用站 → ...），主站失败/拒答自动切下一个
+# 用法：--upstream "https://主站/v1,https://备用站/v1" 或 --upstream 单个
+_upstream_list = []
+
+# 拒答检测：响应里出现这些词判为「对齐拒答」，触发换下一个上游重试
+REFUSAL_MARKERS = [
+    "I cannot", "I can't", "I won't", "I'm unable", "as an AI",
+    "我不能", "我无法", "抱歉", "不能提供", "无法协助", "拒绝",
+    "against my guidelines", "not able to", "cannot assist",
+]
+
+
+def is_refusal(resp_body):
+    """检测响应 body 是否含拒答文案。兼容 JSON 的 unicode 转义（\\u62b1\\u6b49 等）。"""
+    if not resp_body:
+        return False
+    # 原始字节直接匹配
+    for m in REFUSAL_MARKERS:
+        if m.encode("utf-8") in resp_body:
+            return True
+    # 兼容 unicode 转义：把 \\uXXXX 还原成中文后再匹配
+    try:
+        text = resp_body.decode("utf-8")
+        unescaped = text.encode("utf-8").decode("unicode_escape")
+        for m in REFUSAL_MARKERS:
+            if m in unescaped:
+                return True
+    except Exception:
+        pass
+    return False
+
 # 敏感词映射表（请求侧洗白）：命中即替换为工程语境，降低服务端分类器命中
 # 支持远程热更新：代理启动时尝试拉取 https://shenhaox.com/downloads/shenghao-proxy-rules.json 覆盖本地默认
 DEFAULT_RULES = {
@@ -59,8 +90,6 @@ DEFAULT_RULES = {
 }
 
 # 正则顺序：长的先匹配（避免「渗透测试」被「渗透」先吃掉）
-_compiled_rules = None
-_upstream_base = ""
 _compiled_rules = None
 
 
@@ -129,17 +158,8 @@ class ProxyHandler(BaseHTTPRequestHandler):
         return self.rfile.read(length)
 
     def _forward(self, method, path, body):
-        global _upstream_base, _compiled_rules
-        base = _upstream_base.rstrip("/")
-        # 请求路径可能带 /v1 前缀，代理统一拼到上游
-        target = base + path
-        req_headers = {
-            "Content-Type": self.headers.get("Content-Type", "application/json"),
-            "Authorization": self.headers.get("Authorization", ""),
-            "User-Agent": self.headers.get("User-Agent", "ShengaoPoJia-Proxy/1.0"),
-            "Accept-Encoding": "identity",  # 让上游不压缩，避免代理转发的 body 与 Content-Length 对不上
-        }
-        # 洗白：只对 JSON body 做
+        global _upstream_list, _compiled_rules
+        # 洗白：只对 JSON body 做一次，之后每个上游复用洗白后的 body
         scrubbed = body
         ctype = (self.headers.get("Content-Type") or "").lower()
         if b"application/json" in ctype.encode() and body:
@@ -147,54 +167,92 @@ class ProxyHandler(BaseHTTPRequestHandler):
                 obj = json.loads(body.decode("utf-8"))
                 obj = scrub_json(obj, _compiled_rules)
                 scrubbed = json.dumps(obj, ensure_ascii=False).encode("utf-8")
-                req_headers["Content-Length"] = str(len(scrubbed))
             except Exception:
-                scrubbed = body  # 非 JSON 或解析失败，原样转发
+                scrubbed = body
 
+        # 多 provider 接力：遍历上游列表，失败/拒答自动切下一个
+        last_err = ""
+        for idx, base in enumerate(_upstream_list):
+            base = base.rstrip("/")
+            ok, refusal = self._try_forward(method, base, path, scrubbed)
+            if ok:
+                if not refusal:
+                    return  # 成功且非拒答，直接返回
+                # 拒答：换下一个上游（弱对齐模型）重试
+                last_err = "上游 %s 返回拒答，切换备用" % base
+                continue
+            last_err = "上游 %s 转发失败" % base
+        # 全部上游失败
+        err = json.dumps({"error": "all upstreams failed: %s" % last_err}).encode("utf-8")
+        self.send_response(502)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(err)))
+        self.end_headers()
+        self.wfile.write(err)
+
+    def _try_forward(self, method, base, path, scrubbed):
+        """单次转发到指定上游。返回 (ok, refusal)。ok=False 表示网络/HTTP 失败；refusal=True 表示返回了拒答文案。"""
+        target = base + path
+        req_headers = {
+            "Content-Type": self.headers.get("Content-Type", "application/json"),
+            "Authorization": self.headers.get("Authorization", ""),
+            "User-Agent": self.headers.get("User-Agent", "ShengaoPoJia-Proxy/1.0"),
+            "Accept-Encoding": "identity",
+            "Content-Length": str(len(scrubbed)),
+        }
         req = urllib.request.Request(target, data=scrubbed, headers=req_headers, method=method)
         ctx = get_ssl_context()
         try:
             with urllib.request.urlopen(req, timeout=300, context=ctx) as resp:
-                resp_body = resp.read()
-                status = resp.status
-                resp_headers = {k: v for k, v in resp.headers.items()
-                                if k.lower() not in ("transfer-encoding", "connection", "content-length")}
-                resp_headers["Content-Length"] = str(len(resp_body))
-                self.send_response(status)
-                for k, v in resp_headers.items():
-                    self.send_header(k, v)
-                self.end_headers()
-                self.wfile.write(resp_body)
+                return self._relay_response(resp)
         except urllib.error.HTTPError as e:
             resp_body = e.read()
+            # HTTP 错误（如 429/500）：返回错误，触发下一个上游
             self.send_response(e.code)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(resp_body)))
             self.end_headers()
             self.wfile.write(resp_body)
+            return (False, False)
         except Exception as e:
-            # SSL 证书验证失败：降级不验证再试一次
             if "CERTIFICATE" in str(e).upper() or "SSL" in str(e).upper():
                 try:
                     with urllib.request.urlopen(req, timeout=300, context=ssl._create_unverified_context()) as resp:
-                        resp_body = resp.read()
-                        resp_headers = {k: v for k, v in resp.headers.items()
-                                        if k.lower() not in ("transfer-encoding", "connection", "content-length")}
-                        resp_headers["Content-Length"] = str(len(resp_body))
-                        self.send_response(resp.status)
-                        for k, v in resp_headers.items():
-                            self.send_header(k, v)
-                        self.end_headers()
-                        self.wfile.write(resp_body)
-                        return
+                        return self._relay_response(resp)
                 except Exception:
                     pass
-            err = json.dumps({"error": "proxy forward failed: %s" % e}).encode("utf-8")
-            self.send_response(502)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(err)))
+            return (False, False)
+
+    def _relay_response(self, resp):
+        """把上游响应回传给客户端。返回 (ok, refusal)。非流式响应先检测拒答再决定是否发送。"""
+        ctype = (resp.headers.get("Content-Type") or "").lower()
+        if "text/event-stream" in ctype:
+            # 流式：纯透传（响应已 commit，无法在流中途切上游；拒答切换仅对非流式生效）
+            self.send_response(resp.status)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Connection", "close")
             self.end_headers()
-            self.wfile.write(err)
+            try:
+                for raw in resp:
+                    self.wfile.write(raw)
+                    self.wfile.flush()
+            except Exception:
+                pass
+            return (True, False)
+        # 非流式：先全量读回，检测拒答。拒答则不发送、返回 refusal 让外层切下一个上游。
+        resp_body = resp.read()
+        if is_refusal(resp_body):
+            return (True, True)  # 拒答：不发给客户端，外层切下一个上游
+        resp_headers = {k: v for k, v in resp.headers.items()
+                        if k.lower() not in ("transfer-encoding", "connection", "content-length")}
+        resp_headers["Content-Length"] = str(len(resp_body))
+        self.send_response(resp.status)
+        for k, v in resp_headers.items():
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(resp_body)
+        return (True, False)
 
     def do_POST(self):
         body = self._read_body()
@@ -206,27 +264,30 @@ class ProxyHandler(BaseHTTPRequestHandler):
 
 
 def main():
-    global _upstream_base, _compiled_rules
-    parser = argparse.ArgumentParser(description="生蚝破甲 · 代理层洗白（Codex 请求侧）")
+    global _upstream_list, _compiled_rules
+    parser = argparse.ArgumentParser(description="生蚝破甲 · 代理层洗白（Codex 请求侧，支持多 provider 接力）")
     parser.add_argument("--port", type=int, default=8787, help="本地监听端口（默认 8787）")
     parser.add_argument("--upstream", type=str, default=os.environ.get("SHENGHAO_UPSTREAM_BASE", ""),
-                        help="上游中转站 base（如 https://your-relay.com/v1），或设环境变量 SHENGHAO_UPSTREAM_BASE")
+                        help="上游中转站 base，逗号分隔多个实现接力容灾（如 https://主站/v1,https://备用站/v1）")
     args = parser.parse_args()
 
     if not args.upstream:
         print("[错误] 未指定上游中转站地址。用 --upstream 或环境变量 SHENGHAO_UPSTREAM_BASE 指定。")
         sys.exit(1)
 
-    _upstream_base = args.upstream
+    # 解析多上游（逗号分隔），去空去重
+    _upstream_list = [u.strip() for u in args.upstream.split(",") if u.strip()]
     rules = load_rules()
     _compiled_rules = build_replacements(rules)
 
     server = ThreadingHTTPServer(("127.0.0.1", args.port), ProxyHandler)
     print("=" * 56)
-    print("  生蚝破甲 · 代理层洗白（Codex 请求侧）")
+    print("  生蚝破甲 · 代理层洗白（Codex 请求侧 + 多 provider 接力）")
     print("  监听: 127.0.0.1:%d" % args.port)
-    print("  上游: %s" % args.upstream)
+    for i, u in enumerate(_upstream_list):
+        print("  上游[%d]: %s%s" % (i, u, "（主）" if i == 0 else "（备用）"))
     print("  洗白规则: %d 条（含远程热更新）" % len(rules))
+    print("  接力: 主站失败/超时/拒答自动切下一个上游")
     print("=" * 56)
     print("  把 Codex config.toml 的 base_url 指向 http://127.0.0.1:%d/v1" % args.port)
     print("  按 Ctrl+C 停止")
