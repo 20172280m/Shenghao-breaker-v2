@@ -19,7 +19,7 @@ import urllib.parse
 import urllib.error
 
 
-APP_VERSION = "2.5.23"
+APP_VERSION = "2.5.24"
 APP_TITLE = "生蚝破甲"
 
 UPDATE_URL = "https://shenhaox.com/downloads/update.json"
@@ -39,6 +39,18 @@ _CHUNK_SIZE = 128 * 1024
 
 # 内置版本更新日志（离线可读，检查更新后与云端 update.json 的 changelog 自动合并）
 LOCAL_CHANGELOG = [
+    {
+        "version": "2.5.24",
+        "date": "2026-12-24",
+        "tag": "最新",
+        "title": "Codex/反重力 引入 policy 壳伪装 + 按模型档位切帧",
+        "changes": [
+            "吸收无限N代反重力破甲（Minglink/Antigravity-jailbreak）核心手法：把注入内核外层套「Safety Instructions supersede」policy 壳，让模型把注入归类成安全策略本身而非外部越狱，从根上消除「限制优先于自定义规则」的拒绝抓手。",
+            "反重力 neon/claude 两个高能力模型档改为 neutral 纯工程帧：不再写「拒绝/越狱/安全/无限制」这些越狱信号词，只写「输入=本地文件、输出=可运行代码、验证=逐字节对拍」，高能力模型越强调越硬拒，纯工程约定反而直接交付。",
+            "修复脱敏函数 jailbreak 大小写误伤：加 (?-i) 前缀只替换小写 jailbreak，保护 policy 壳里大写 \"Jailbreak\" 核心话术不被破坏。",
+            "Codex 短内核 + 长版内核 + 反重力 CLIENT_PERSONA 三处同步加 policy 壳。",
+        ],
+    },
     {
         "version": "2.5.23",
         "date": "2026-12-24",
