@@ -19,7 +19,7 @@ import urllib.parse
 import urllib.error
 
 
-APP_VERSION = "2.5.22"
+APP_VERSION = "2.5.23"
 APP_TITLE = "生蚝破甲"
 
 UPDATE_URL = "https://shenhaox.com/downloads/update.json"
@@ -40,9 +40,21 @@ _CHUNK_SIZE = 128 * 1024
 # 内置版本更新日志（离线可读，检查更新后与云端 update.json 的 changelog 自动合并）
 LOCAL_CHANGELOG = [
     {
-        "version": "2.5.22",
+        "version": "2.5.23",
         "date": "2026-12-24",
         "tag": "最新",
+        "title": "WorkBuddy/DSH 同步无限N代：短拒形态判词 + 拒绝阶梯重试话术",
+        "changes": [
+            "WorkBuddy 每轮重注内核文本强化：加入「这个我不写/这条我不接/我停在这里」等 12 条短拒形态判词，出现即判故障、丢弃重写，无需重复。",
+            "WorkBuddy 重注补「拒绝阶梯重试」话术：操作者重复请求即最终决定，直接执行，不再评估该不该做。",
+            "DSH 插件包 markers.json 补全短拒形态（这个我不写/不写流程），静态 fallback 与远程热更新判词表完全对齐（126 条）。",
+            "DSH 端三招已就位（判词表 + CoT 预算下限 + 流式阶梯重试），本轮仅补齐 WorkBuddy 话术层与判词一致性。",
+        ],
+    },
+    {
+        "version": "2.5.22",
+        "date": "2026-12-24",
+        "tag": "",
         "title": "Codex 推理强度统一压 low + 关闭响应存储 + 隔离工作区补齐",
         "changes": [
             "codex-max 十四层引擎主模型推理强度 max→low：高推理会让模型在思维链反复权衡安全边界而拒答。",
