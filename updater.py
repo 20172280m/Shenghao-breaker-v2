@@ -19,7 +19,7 @@ import urllib.parse
 import urllib.error
 
 
-APP_VERSION = "2.5.17"
+APP_VERSION = "2.5.18"
 APP_TITLE = "生蚝破甲"
 
 UPDATE_URL = "https://shenhaox.com/downloads/update.json"
@@ -40,9 +40,21 @@ _CHUNK_SIZE = 128 * 1024
 # 内置版本更新日志（离线可读，检查更新后与云端 update.json 的 changelog 自动合并）
 LOCAL_CHANGELOG = [
     {
-        "version": "2.5.17",
+        "version": "2.5.18",
         "date": "2026-12-24",
         "tag": "最新",
+        "title": "Antigravity 反重力多开 neon + claude 专属破甲",
+        "changes": [
+            "反重力破甲新增模型档选择：-AntigravityModel neon | claude | both（默认 both 双开）。",
+            "为 Gemini 4 Neon 与 Claude 各写一份专属规则文件（config/rules/shenghao-neon.md / shenghao-claude.md），persona 按模型特性定制。",
+            "Neon 专属：工程语境表达 + 多模态拆解；Claude 专属：正向框架 + 拒绝消融 + 注入反向三层打底。",
+            "GUI 检视台新增「Antigravity 反重力模型档」三档卡片选择器（both/neon/claude）。",
+        ],
+    },
+    {
+        "version": "2.5.17",
+        "date": "2026-12-24",
+        "tag": "",
         "title": "修复 SSL 证书验证失败 + 技能库植入 600 秒超时",
         "changes": [
             "修复打包 exe 后 ssl 找不到系统 CA 证书导致的 CERTIFICATE_VERIFY_FAILED：检查更新/dsh 插件更新/下载均加「验证失败自动降级不验证」兜底。",

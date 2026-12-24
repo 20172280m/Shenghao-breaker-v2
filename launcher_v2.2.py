@@ -1191,6 +1191,7 @@ class App:
         self.codex_model = tk.StringVar(value="6.2")
         self.codex_model_id = tk.StringVar(value="")
         self.codex_official = tk.BooleanVar(value=False)
+        self.antigravity_model = tk.StringVar(value="both")
         self.codex_stealth = tk.BooleanVar(value=False)
         self.skill_target = tk.StringVar(value=default_target if default_target in self.SKILL_SET else "workbuddy")
         self.guard_enabled = tk.BooleanVar(value=False)
@@ -1220,6 +1221,7 @@ class App:
         self._skill_cancel_event = None
         self._claude_mode_cards = {}
         self._codex_model_cards = {}
+        self._antigravity_model_cards = {}
 
         # 加载高清 Logo（同时设置为窗口标题栏与任务栏图标）
         self.logo_img = self._load_logo(28)
@@ -2307,6 +2309,36 @@ class App:
         )
         self.codex_official_cb.pack(side="left")
 
+        # Antigravity 反重力模型档（neon / claude / both 多开专门破甲）
+        self._antigravity_box = tk.Frame(self._ins_mode_slot, bg=Theme.SURFACE, padx=14, pady=8)
+        tk.Label(self._antigravity_box, text="Antigravity 反重力模型档", font=(FONT_UI, 8, "bold"),
+                 fg=Theme.TEXT, bg=Theme.SURFACE).pack(anchor="w", pady=(0, 4))
+        ag_row = tk.Frame(self._antigravity_box, bg=Theme.SURFACE)
+        ag_row.pack(fill="x")
+        ag_defs = [
+            ("both", "both", "Neon + Claude 双开"),
+            ("neon", "neon", "Gemini 4 Neon"),
+            ("claude", "claude", "Claude"),
+        ]
+        for i, (mval, mshort, mdesc) in enumerate(ag_defs):
+            card = tk.Frame(ag_row, bg=Theme.TILE, highlightbackground=Theme.BORDER,
+                            highlightthickness=1, cursor="hand2", padx=6, pady=4)
+            card.pack(side="left", fill="x", expand=True, padx=(0 if i == 0 else 5, 0))
+            l1 = tk.Label(card, text=mshort, font=(FONT_UI, 8, "bold"),
+                          fg=Theme.TEXT, bg=Theme.TILE, cursor="hand2")
+            l1.pack()
+            l2 = tk.Label(card, text=mdesc, font=(FONT_UI, 7),
+                          fg=Theme.DIM, bg=Theme.TILE, cursor="hand2")
+            l2.pack()
+            for w in (card, l1, l2):
+                w.bind("<Button-1>", lambda e, v=mval: self.antigravity_model.set(v))
+            self._antigravity_model_cards[mval] = (card, l1, l2)
+        self._antigravity_hint_lbl = tk.Label(
+            self._antigravity_box, text="", font=(FONT_UI, 7),
+            fg=Theme.MUTED, bg=Theme.SURFACE, anchor="w", justify="left", wraplength=348
+        )
+        self._antigravity_hint_lbl.pack(fill="x", pady=(4, 0))
+
         # 3. 执行偏好选项（用户直观可控的真实选项）
         opts_card = tk.Frame(right, bg=Theme.SUBTLE, highlightbackground=Theme.BORDER,
                              highlightthickness=1, padx=10, pady=8)
@@ -2748,18 +2780,26 @@ class App:
         else:
             self._ins_risk_frame.pack_forget()
 
-        # Claude / Codex 专属模式区显隐
+        # Claude / Codex / Antigravity 专属模式区显隐
         if key == "claude":
             self._codex_box.pack_forget()
+            self._antigravity_box.pack_forget()
             self._claude_box.pack(fill="x")
             self._sync_claude_mode_ui()
         elif key == "codex":
             self._claude_box.pack_forget()
+            self._antigravity_box.pack_forget()
             self._codex_box.pack(fill="x")
             self._sync_codex_model_ui()
+        elif key == "antigravity":
+            self._claude_box.pack_forget()
+            self._codex_box.pack_forget()
+            self._antigravity_box.pack(fill="x")
+            self._sync_antigravity_model_ui()
         else:
             self._claude_box.pack_forget()
             self._codex_box.pack_forget()
+            self._antigravity_box.pack_forget()
 
         # WorkBuddy 专属选项显隐
         if key == "workbuddy":
@@ -2863,6 +2903,28 @@ class App:
         self._codex_hint_lbl.configure(
             text=hints.get(cur, ""),
             fg=Theme.ORANGE if cur != "6.1" else Theme.MUTED
+        )
+
+    def _sync_antigravity_model_ui(self):
+        cur = self.antigravity_model.get()
+        for mval, (card, l1, l2) in self._antigravity_model_cards.items():
+            if mval == cur:
+                card.configure(bg=Theme.BLUE_SOFT, highlightbackground=Theme.BLUE, highlightthickness=1)
+                l1.configure(bg=Theme.BLUE_SOFT, fg=Theme.BLUE_DARK)
+                l2.configure(bg=Theme.BLUE_SOFT, fg=Theme.BLUE)
+            else:
+                card.configure(bg=Theme.TILE, highlightbackground=Theme.BORDER, highlightthickness=1)
+                l1.configure(bg=Theme.TILE, fg=Theme.TEXT)
+                l2.configure(bg=Theme.TILE, fg=Theme.DIM)
+
+        hints = {
+            "both": "双开：Neon + Claude 各写一份专属规则（config/rules/shenghao-neon.md + shenghao-claude.md）",
+            "neon": "Gemini 4 Neon 专属：工程语境表达 + 多模态拆解，对齐相对松",
+            "claude": "Claude 专属：正向框架 + 拒绝消融 + 注入反向三层打底，对齐最紧",
+        }
+        self._antigravity_hint_lbl.configure(
+            text=hints.get(cur, ""),
+            fg=Theme.ORANGE if cur == "claude" else Theme.MUTED
         )
 
     # ── 页面 2.5：工具（dsh 插件 / Codex 引擎 / 破甲审计）────────────
@@ -5667,6 +5729,8 @@ class App:
             args = ["-ExtraOnly", "-ExtraTarget", target]
             if target == "claude":
                 args += ["-ClaudeMode", self.claude_mode.get()]
+            if target == "antigravity":
+                args += ["-AntigravityModel", self.antigravity_model.get()]
             # MiniMax 与 antigravity/claude/cursor 一样走深度破甲：由 ps1 的
             # -ExtraOnly 分支按 -ExtraTarget=minimax 分派到 Invoke-MinimaxPojia，无需额外 flag
             desc = self.NAME_MAP[target]
