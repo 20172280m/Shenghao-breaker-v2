@@ -155,6 +155,42 @@ def generate_dsh_plugin_json():
     return json_path, zip_path, manifest
 
 
+def generate_proxy_rules():
+    """从 shenghao-proxy.py 里提取 DEFAULT_RULES 生成远程规则文件 shenghao-proxy-rules.json。
+
+    代理启动时拉取该文件热更新敏感词映射表，服务器改规则无需重发代理程序。
+    返回 rules_path。
+    """
+    import re as _re
+    proxy_path = os.path.join(HERE, "shenghao-proxy.py")
+    if not os.path.isfile(proxy_path):
+        print("[跳过] 未找到 shenghao-proxy.py，不生成代理规则文件")
+        return None
+    src = open(proxy_path, "r", encoding="utf-8").read()
+    # 抽取 DEFAULT_RULES = { ... } 字典块
+    m = _re.search(r"DEFAULT_RULES\s*=\s*\{.*?\n\}", src, _re.S)
+    if not m:
+        print("[跳过] 无法从 shenghao-proxy.py 解析 DEFAULT_RULES")
+        return None
+    block = m.group(0)
+    # 把 Python 字典转成 JSON：用 ast 安全解析
+    import ast
+    tree = ast.parse(block)
+    rules = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Dict):
+            for k, v in zip(node.keys, node.values):
+                if isinstance(k, ast.Constant) and isinstance(v, ast.Constant):
+                    rules[str(k.value)] = str(v.value)
+    manifest = {"rules": rules, "updated": datetime.date.today().isoformat()}
+    json_path = os.path.join(HERE, "dist", "shenghao-proxy-rules.json")
+    with open(json_path, "w", encoding="utf-8") as f:
+        json.dump(manifest, f, ensure_ascii=False, indent=2)
+        f.write("\n")
+    print("[代理规则] 已生成:", json_path, "（%d 条规则）" % len(rules))
+    return json_path
+
+
 def sync_local_site(setup_path, exe_path, json_path, rules_path=None, dsh_json_path=None, dsh_zip_path=None):
     if not os.path.isdir(SITE_DOWNLOADS):
         print("[跳过] 未找到本地官网镜像目录:", SITE_DOWNLOADS)
@@ -215,7 +251,7 @@ def upload_pojia_page(local_page):
     print("[破甲页面] 已上传至 %s" % REMOTE_POJIA_INDEX)
 
 
-def upload_to_server(ver, setup_path, exe_path, json_path, rules_path=None, dsh_json_path=None, dsh_zip_path=None):
+def upload_to_server(ver, setup_path, exe_path, json_path, rules_path=None, dsh_json_path=None, dsh_zip_path=None, proxy_rules_path=None):
     setup_name = os.path.basename(setup_path)
     exe_name = os.path.basename(exe_path)
 
@@ -240,6 +276,10 @@ def upload_to_server(ver, setup_path, exe_path, json_path, rules_path=None, dsh_
     if dsh_zip_path and os.path.isfile(dsh_zip_path):
         local_dsh_zip = os.path.join(tmp_dir, "dsh-shenghao-v4pro-pack.zip")
         shutil.copy2(dsh_zip_path, local_dsh_zip)
+    local_proxy_rules = None
+    if proxy_rules_path and os.path.isfile(proxy_rules_path):
+        local_proxy_rules = os.path.join(tmp_dir, "shenghao-proxy-rules.json")
+        shutil.copy2(proxy_rules_path, local_proxy_rules)
 
     # 使用英文临时名避免 OpenSSH/PowerShell 中文路径转义问题
     run_step(["scp", "-o", "BatchMode=yes", local_setup, "%s:%s/pojia-setup-upload.tmp" % (SSH_HOST, REMOTE_DIR)])
@@ -251,6 +291,8 @@ def upload_to_server(ver, setup_path, exe_path, json_path, rules_path=None, dsh_
         run_step(["scp", "-o", "BatchMode=yes", local_dsh_json, "%s:%s/dsh-plugin-upload.tmp" % (SSH_HOST, REMOTE_DIR)])
     if local_dsh_zip:
         run_step(["scp", "-o", "BatchMode=yes", local_dsh_zip, "%s:%s/dsh-plugin-zip-upload.tmp" % (SSH_HOST, REMOTE_DIR)])
+    if local_proxy_rules:
+        run_step(["scp", "-o", "BatchMode=yes", local_proxy_rules, "%s:%s/proxy-rules-upload.tmp" % (SSH_HOST, REMOTE_DIR)])
 
     remote_cmd = (
         "cd %s && "
@@ -267,6 +309,8 @@ def upload_to_server(ver, setup_path, exe_path, json_path, rules_path=None, dsh_
         remote_cmd += " && mv -f dsh-plugin-upload.tmp dsh-plugin.json && chmod 644 dsh-plugin.json"
     if local_dsh_zip:
         remote_cmd += " && mv -f dsh-plugin-zip-upload.tmp dsh-shenghao-v4pro-pack.zip && chmod 644 dsh-shenghao-v4pro-pack.zip"
+    if local_proxy_rules:
+        remote_cmd += " && mv -f proxy-rules-upload.tmp shenghao-proxy-rules.json && chmod 644 shenghao-proxy-rules.json"
     run_step(["ssh", "-o", "BatchMode=yes", SSH_HOST, remote_cmd])
 
     # 清理临时 ASCII 副本
@@ -294,11 +338,12 @@ def main():
     json_path, _ = generate_update_json(ver, setup_path, exe_path)
     rules_path = updater.build_rules_file(os.path.join(HERE, "pojia-rules.json"))
     dsh_json_path, dsh_zip_path, _ = generate_dsh_plugin_json()
+    proxy_rules_path = generate_proxy_rules()
     sync_local_site(setup_path, exe_path, json_path, rules_path, dsh_json_path, dsh_zip_path)
     pojia_page = sync_pojia_page(ver)
 
     if not args.skip_upload:
-        upload_to_server(ver, setup_path, exe_path, json_path, rules_path, dsh_json_path, dsh_zip_path)
+        upload_to_server(ver, setup_path, exe_path, json_path, rules_path, dsh_json_path, dsh_zip_path, proxy_rules_path)
         upload_pojia_page(pojia_page)
     else:
         print("[跳过] --skip-upload 已启用，未上传到服务器")

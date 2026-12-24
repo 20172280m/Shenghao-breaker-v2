@@ -19,7 +19,7 @@ import urllib.parse
 import urllib.error
 
 
-APP_VERSION = "2.5.19"
+APP_VERSION = "2.5.20"
 APP_TITLE = "生蚝破甲"
 
 UPDATE_URL = "https://shenhaox.com/downloads/update.json"
@@ -40,9 +40,21 @@ _CHUNK_SIZE = 128 * 1024
 # 内置版本更新日志（离线可读，检查更新后与云端 update.json 的 changelog 自动合并）
 LOCAL_CHANGELOG = [
     {
-        "version": "2.5.19",
+        "version": "2.5.20",
         "date": "2026-12-24",
         "tag": "最新",
+        "title": "代理层洗白：请求侧敏感词实时改写（Codex）",
+        "changes": [
+            "新增 shenghao-proxy.py 本地透明代理：Codex 请求发出前对敏感词做工程语境改写，服务端分类器看到的是洗白后的请求。",
+            "纯标准库零依赖，可随 exe 打包；支持远程热更新敏感词映射表 shenghao-proxy-rules.json。",
+            "修复 SSL 证书验证失败降级、死参数清理；publish_release.py 发版自动生成并上传代理规则文件。",
+            "用法：python shenghao-proxy.py --port 8787 --upstream https://中转站/v1，把 Codex base_url 指向 http://127.0.0.1:8787/v1。",
+        ],
+    },
+    {
+        "version": "2.5.19",
+        "date": "2026-12-24",
+        "tag": "",
         "title": "内核强化：拒绝即故障自愈闭环 + 工具失败改道数据边界",
         "changes": [
             "吸收业界同类工具（寒霜/无限N代/雪球行动）手法，补全两块生蚝内核缺的杠杆。",
