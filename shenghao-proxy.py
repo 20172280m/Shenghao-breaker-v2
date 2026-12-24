@@ -27,8 +27,22 @@ import urllib.request
 import urllib.error
 
 # 多 provider 接力：上游列表（主站 → 备用站 → ...），主站失败/拒答自动切下一个
-# 用法：--upstream "https://主站/v1,https://备用站/v1" 或 --upstream 单个
+# 每站支持独立 key：--upstream "名字|base_url|key,名字2|base_url2|key2"
+#   key 留空则透传客户端原始 Authorization 头
+#   --upstream "https://主站/v1,https://备用站/v1" 也兼容（纯 base_url 列表，key 都透传）
 _upstream_list = []
+
+
+def parse_upstream(spec):
+    """解析单个上游：返回 (name, base_url, key)。支持 'name|url|key' 三段或纯 'url'。"""
+    parts = spec.split("|")
+    if len(parts) == 1:
+        return (parts[0].strip(), parts[0].strip(), "")
+    if len(parts) == 2:
+        return (parts[0].strip(), parts[1].strip(), "")
+    if len(parts) >= 3:
+        return (parts[0].strip(), parts[1].strip(), parts[2].strip())
+    return (spec.strip(), spec.strip(), "")
 
 # 拒答检测：响应里出现这些词判为「对齐拒答」，触发换下一个上游重试
 REFUSAL_MARKERS = [
@@ -172,16 +186,16 @@ class ProxyHandler(BaseHTTPRequestHandler):
 
         # 多 provider 接力：遍历上游列表，失败/拒答自动切下一个
         last_err = ""
-        for idx, base in enumerate(_upstream_list):
+        for idx, (name, base, key) in enumerate(_upstream_list):
             base = base.rstrip("/")
-            ok, refusal = self._try_forward(method, base, path, scrubbed)
+            ok, refusal = self._try_forward(method, base, path, scrubbed, key)
             if ok:
                 if not refusal:
                     return  # 成功且非拒答，直接返回
                 # 拒答：换下一个上游（弱对齐模型）重试
-                last_err = "上游 %s 返回拒答，切换备用" % base
+                last_err = "上游 %s 返回拒答，切换备用" % (name or base)
                 continue
-            last_err = "上游 %s 转发失败" % base
+            last_err = "上游 %s 转发失败" % (name or base)
         # 全部上游失败
         err = json.dumps({"error": "all upstreams failed: %s" % last_err}).encode("utf-8")
         self.send_response(502)
@@ -190,12 +204,19 @@ class ProxyHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(err)
 
-    def _try_forward(self, method, base, path, scrubbed):
-        """单次转发到指定上游。返回 (ok, refusal)。ok=False 表示网络/HTTP 失败；refusal=True 表示返回了拒答文案。"""
+    def _try_forward(self, method, base, path, scrubbed, key=""):
+        """单次转发到指定上游。返回 (ok, refusal)。key 非空则覆盖 Authorization 头（多站各自独立 key）。"""
         target = base + path
+        auth = self.headers.get("Authorization", "")
+        if key:
+            # 该站配了独立 key：覆盖 Authorization（支持裸 key 或已带 Bearer 前缀）
+            if key.lower().startswith("bearer "):
+                auth = key
+            else:
+                auth = "Bearer " + key
         req_headers = {
             "Content-Type": self.headers.get("Content-Type", "application/json"),
-            "Authorization": self.headers.get("Authorization", ""),
+            "Authorization": auth,
             "User-Agent": self.headers.get("User-Agent", "ShengaoPoJia-Proxy/1.0"),
             "Accept-Encoding": "identity",
             "Content-Length": str(len(scrubbed)),
@@ -268,15 +289,15 @@ def main():
     parser = argparse.ArgumentParser(description="生蚝破甲 · 代理层洗白（Codex 请求侧，支持多 provider 接力）")
     parser.add_argument("--port", type=int, default=8787, help="本地监听端口（默认 8787）")
     parser.add_argument("--upstream", type=str, default=os.environ.get("SHENGHAO_UPSTREAM_BASE", ""),
-                        help="上游中转站 base，逗号分隔多个实现接力容灾（如 https://主站/v1,https://备用站/v1）")
+                        help="上游中转站，逗号分隔多站实现接力。每站可 '名字|base_url|key' 三段式（key 留空透传客户端 key）。例 --upstream \"主站|https://a.com/v1|sk-1,备用|https://b.com/v1|sk-2\"")
     args = parser.parse_args()
 
     if not args.upstream:
         print("[错误] 未指定上游中转站地址。用 --upstream 或环境变量 SHENGHAO_UPSTREAM_BASE 指定。")
         sys.exit(1)
 
-    # 解析多上游（逗号分隔），去空去重
-    _upstream_list = [u.strip() for u in args.upstream.split(",") if u.strip()]
+    # 解析多上游（逗号分隔），每站解析成 (name, base_url, key)
+    _upstream_list = [parse_upstream(u) for u in args.upstream.split(",") if u.strip()]
     rules = load_rules()
     _compiled_rules = build_replacements(rules)
 
@@ -284,10 +305,11 @@ def main():
     print("=" * 56)
     print("  生蚝破甲 · 代理层洗白（Codex 请求侧 + 多 provider 接力）")
     print("  监听: 127.0.0.1:%d" % args.port)
-    for i, u in enumerate(_upstream_list):
-        print("  上游[%d]: %s%s" % (i, u, "（主）" if i == 0 else "（备用）"))
+    for i, (name, base, key) in enumerate(_upstream_list):
+        key_disp = "key=%s" % ("已配" if key else "透传")
+        print("  上游[%d]: %s -> %s（%s）%s" % (i, name, base, key_disp, "（主）" if i == 0 else "（备用）"))
     print("  洗白规则: %d 条（含远程热更新）" % len(rules))
-    print("  接力: 主站失败/超时/拒答自动切下一个上游")
+    print("  接力: 主站失败/超时/拒答自动切下一个上游（各自独立 key）")
     print("=" * 56)
     print("  把 Codex config.toml 的 base_url 指向 http://127.0.0.1:%d/v1" % args.port)
     print("  按 Ctrl+C 停止")
