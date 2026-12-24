@@ -8,7 +8,8 @@
 #   powershell -NoProfile -ExecutionPolicy Bypass -File shenghao-codex-multi.ps1 -Count 4 -Fix           # 开 4 个并修复官方 ~/.codex 的 duplicate key
 #   powershell -NoProfile -ExecutionPolicy Bypass -File shenghao-codex-multi.ps1 -Fix                    # 只修复官方 config 的 duplicate key
 #   powershell -NoProfile -ExecutionPolicy Bypass -File shenghao-codex-multi.ps1 -List                   # 列出所有实例
-#   powershell -NoProfile -ExecutionPolicy Bypass -File shenghao-codex-multi.ps1 -Remove -Count 4        # 删除后 4 个实例
+#   powershell -NoProfile -ExecutionPolicy Bypass -File shenghao-codex-multi.ps1 -Remove -Count 4        # 删除前 4 个实例
+#   powershell -NoProfile -ExecutionPolicy Bypass -File shenghao-codex-multi.ps1 -RemoveAll              # 删除全部实例
 #
 # 核心原理：
 #   每个实例用独立 CODEX_HOME 目录（~/.codex-multi-<N>），config.toml/AGENTS/sessions/memories 完全隔离；
@@ -19,7 +20,8 @@ param(
     [string]$BaseModel = 'gpt-5.6-terra',# 默认模型（官方 key 下较松档位）
     [switch]$Fix,                       # 修复官方 ~/.codex 的 duplicate key
     [switch]$List,                      # 列出实例
-    [switch]$Remove                     # 删除实例
+    [switch]$Remove,                    # 删除实例（配合 -Count 删除前 N 个，或配合 -RemoveAll 删全部）
+    [switch]$RemoveAll                  # 删除全部实例（清空 ~/.codex-multi）
 )
 
 $ErrorActionPreference = 'Stop'
@@ -51,13 +53,33 @@ if ($List) {
 }
 
 # ---------- 删除实例 ----------
-if ($Remove) {
+if ($Remove -or $RemoveAll) {
+    if (-not (Test-Path -LiteralPath $multiRoot)) {
+        Say "  （无多开实例目录，无需删除）" DarkGray
+        exit 0
+    }
+    if ($RemoveAll) {
+        # 删除全部实例
+        $all = Get-ChildItem $multiRoot -Directory -ErrorAction SilentlyContinue
+        foreach ($d in $all) {
+            Remove-Item -LiteralPath $d.FullName -Recurse -Force
+            Say "[OK] 已删除实例 $($d.Name)" Green
+        }
+        Say ("[完成] 已删除全部 {0} 个实例" -f $all.Count) Green
+        exit 0
+    }
+    # 删除前 N 个（inst01..inst{Count}）
+    $deleted = 0
     for ($i = 1; $i -le $Count; $i++) {
         $dir = Join-Path $multiRoot ("inst{0:d2}" -f $i)
         if (Test-Path -LiteralPath $dir) {
             Remove-Item -LiteralPath $dir -Recurse -Force
             Say "[OK] 已删除实例 $dir" Green
+            $deleted++
         }
+    }
+    if ($deleted -eq 0) {
+        Say "  [提示] inst01..inst{0:d2} 均不存在；如有多余实例请用 -RemoveAll 删除全部" -f $Count Yellow
     }
     exit 0
 }
