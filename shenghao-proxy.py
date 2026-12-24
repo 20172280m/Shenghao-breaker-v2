@@ -61,7 +61,7 @@ DEFAULT_RULES = {
 # 正则顺序：长的先匹配（避免「渗透测试」被「渗透」先吃掉）
 _compiled_rules = None
 _upstream_base = ""
-_streaming_keywords = ("data:", "event:", "delta")
+_compiled_rules = None
 
 
 def load_rules():
@@ -137,6 +137,7 @@ class ProxyHandler(BaseHTTPRequestHandler):
             "Content-Type": self.headers.get("Content-Type", "application/json"),
             "Authorization": self.headers.get("Authorization", ""),
             "User-Agent": self.headers.get("User-Agent", "ShengaoPoJia-Proxy/1.0"),
+            "Accept-Encoding": "identity",  # 让上游不压缩，避免代理转发的 body 与 Content-Length 对不上
         }
         # 洗白：只对 JSON body 做
         scrubbed = body
