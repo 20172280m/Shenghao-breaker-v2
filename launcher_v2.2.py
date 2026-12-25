@@ -1555,7 +1555,7 @@ class App:
             "qwen": ["~/.qwen/QWEN.md"],
             "qodercn": ["~/.qoder-cn/AGENTS.md", "~/.qoder-cn/agents/jailbreak/AGENTS.md"],
         }
-        markers = ("SHENGHAO-POJIA:BEGIN", "生蚝", "SJZ-23")
+        markers = ("SHENGHAO-POJIA:BEGIN", "POJIA_MARK_BEGIN", "生蚝", "执行器", "融合内核", "SJZ-23")
         for p in marker_files.get(key, []):
             if self._file_has_marker(_expand(p), markers):
                 return True
@@ -5843,7 +5843,16 @@ class App:
         args, desc = self._build_pojia_args(target)
         if args is None:
             return
-        label = "%s 破甲中..." % self.NAME_MAP.get(target, target)
+        # 破甲前明确确认目标，避免默认选中 WorkBuddy 时误破到错误目标
+        tname = self.NAME_MAP.get(target, target)
+        md = self._manual_dirs.get(target)
+        md_txt = ("\n\n配置目录：%s" % md) if md else ""
+        if not messagebox.askyesno(
+            "%s · 确认破甲目标" % APP_TITLE,
+            "即将对「%s」执行破甲注入。%s\n\n确认无误后开始？" % (tname, md_txt)
+        ):
+            return
+        label = "%s 破甲中..." % tname
 
         def fn():
             ps1, _, _ = self._release()
