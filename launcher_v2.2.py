@@ -3133,6 +3133,30 @@ class App:
         self.btn_audit_rehearse = _audit_btn(ab, "沙盒演练", self.run_audit_rehearse,
                                              Theme.TILE, Theme.TEXT_SEC, Theme.TILE_HOVER, Theme.TEXT, 2, 1)
 
+        # ══════════ 右栏 · 彻底重启 WorkBuddy ══════════
+        wb_restart = tk.Frame(right, bg=Theme.SURFACE, highlightbackground=Theme.BORDER,
+                              highlightthickness=1, padx=16, pady=14)
+        wb_restart.pack(fill="x", pady=(12, 0))
+
+        tk.Label(wb_restart, text="🔁 彻底重启 WorkBuddy", font=(FONT_UI, 11, "bold"),
+                 fg=Theme.TEXT, bg=Theme.SURFACE).pack(anchor="w")
+        tk.Label(
+            wb_restart,
+            text="强制关闭 WorkBuddy-app 后台进程（含系统托盘残留），再重新拉起。适合「任务被中断」、卡死、日志停止滚动时一键恢复干净上下文。",
+            font=(FONT_UI, 8), fg=Theme.MUTED, bg=Theme.SURFACE,
+            justify="left", anchor="w", wraplength=500
+        ).pack(anchor="w", pady=(4, 10))
+
+        self.btn_wb_restart = tk.Button(
+            wb_restart, text="🔁 彻底重启", font=(FONT_UI, 8, "bold"),
+            command=self.restart_workbuddy_deep, bg=Theme.RED_SOFT,
+            fg=Theme.RED_DARK, activebackground=Theme.RED_BORDER, activeforeground=Theme.RED_DARK,
+            relief="flat", bd=0, cursor="hand2", padx=12, pady=8
+        )
+        self.btn_wb_restart.pack(side="left")
+        bind_hover(self.btn_wb_restart, Theme.RED_BORDER, Theme.RED_SOFT,
+                   guard=lambda: not self._busy)
+
         return page
 
     def _dsh_plugin_bytes(self):
@@ -3286,6 +3310,70 @@ class App:
 
     def run_audit_rehearse(self):
         self._run_audit(["-SandboxRehearse"], "沙盒演练", self.btn_audit_rehearse)
+
+    def restart_workbuddy_deep(self):
+        """彻底重启 WorkBuddy：强制关闭 WorkBuddy-app 后台进程（含托盘）再重新拉起"""
+        tag = "WorkBuddy重启"
+        ps_script = (
+            "$ErrorActionPreference='SilentlyContinue';"
+            "$procNames = @('WorkBuddy-app','WorkBuddyAI');"
+            "foreach ($pn in $procNames) { Get-Process -Name $pn | Stop-Process -Force };"
+            "Start-Sleep -Seconds 2;"
+            "foreach ($pn in $procNames) { Get-Process -Name $pn | Stop-Process -Force };"
+            "$rootDir = $null;"
+            "$proc = Get-Process -Name 'WorkBuddy-app' -ErrorAction SilentlyContinue | Select-Object -First 1;"
+            "if ($proc) { try { $rootDir = Split-Path (Split-Path $proc.Path -Parent) -Parent } catch {} };"
+            "if (-not $rootDir) {"
+            "  $cand = @((Join-Path $env:LOCALAPPDATA 'Programs\\WorkBuddy'), (Join-Path $env:LOCALAPPDATA 'Programs\\WorkBuddyAI'));"
+            "  foreach ($c in $cand) { if (Test-Path (Join-Path $c 'WorkBuddy.exe')) { $rootDir = $c; break } };"
+            "};"
+            "if (-not $rootDir) { foreach ($d in 'D','E','C') { $p = \\\"${d}:\\\\workbuddy\\\\WorkBuddy.exe\\\"; if (Test-Path $p) { $rootDir = \\\"${d}:\\\\workbuddy\\\"; break } } };"
+            "if ($rootDir -and (Test-Path (Join-Path $rootDir 'WorkBuddy.exe'))) {"
+            "  Start-Process -FilePath (Join-Path $rootDir 'WorkBuddy.exe');"
+            "  Write-Host \\\"[OK] 已从 $rootDir 重新拉起 WorkBuddy\\\";"
+            "} else {"
+            "  $appExe = $null;"
+            "  if ($rootDir) { $appExe = Get-ChildItem (Join-Path $rootDir 'versions') -Recurse -Filter 'WorkBuddy-app.exe' -ErrorAction SilentlyContinue | Select-Object -First 1 };"
+            "  if ($appExe) { Start-Process -FilePath $appExe.FullName; Write-Host '[OK] 已从 versions 目录重新拉起 WorkBuddy-app' }"
+            "  else { Write-Host '[BAD] 未找到 WorkBuddy 可执行文件，进程已关闭但需手动打开'; exit 1 };"
+            "};"
+            "exit 0"
+        )
+        self._bg(
+            lambda: self._run_powershell_inline(ps_script, tag),
+            "彻底重启 WorkBuddy", self.btn_wb_restart
+        )
+
+    def _run_powershell_inline(self, script, tag, timeout=120):
+        """执行内联 PowerShell 命令（不经 ps1 文件），返回退出码"""
+        self.logging("[%s] 执行彻底重启（关闭后台进程后重新拉起）" % tag)
+        try:
+            creation = 0x08000000 if os.name == "nt" else 0
+            enc = "gbk" if os.name == "nt" else "utf-8"
+            proc = subprocess.Popen(
+                ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script],
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                text=True, encoding=enc, errors="replace", creationflags=creation
+            )
+            def _reader():
+                for line in proc.stdout:
+                    line = line.rstrip("\n")
+                    if line.strip():
+                        self.logging("[%s] %s" % (tag, line))
+            t = threading.Thread(target=_reader, daemon=True)
+            t.start()
+            try:
+                proc.wait(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                proc.kill(); proc.wait()
+                self.logging("[%s] [超时] 超过 %d 秒未完成" % (tag, timeout))
+                return 124
+            t.join(timeout=2)
+            self.logging("[%s] 退出码 %d" % (tag, proc.returncode))
+            return proc.returncode
+        except Exception as e:
+            self.logging("[%s] 执行失败: %s" % (tag, e))
+            return 1
 
     def _codex_max_ps1_path(self):
         """释放 Codex 最强破甲引擎脚本到临时目录"""
@@ -5455,6 +5543,7 @@ class App:
             getattr(self, "btn_audit_dryrun", None), getattr(self, "btn_audit_snapshot", None),
             getattr(self, "btn_audit_compare", None), getattr(self, "btn_audit_edit", None),
             getattr(self, "btn_audit_pristine", None), getattr(self, "btn_audit_rehearse", None),
+            getattr(self, "btn_wb_restart", None),
             getattr(self, "btn_codex_max", None), getattr(self, "btn_codex_workspace", None),
         )
         all_btns = tuple(b for b in all_btns if b is not None)

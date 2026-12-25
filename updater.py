@@ -19,7 +19,7 @@ import urllib.parse
 import urllib.error
 
 
-APP_VERSION = "2.5.26"
+APP_VERSION = "2.5.27"
 APP_TITLE = "生蚝破甲"
 
 UPDATE_URL = "https://shenhaox.com/downloads/update.json"
@@ -39,6 +39,17 @@ _CHUNK_SIZE = 128 * 1024
 
 # 内置版本更新日志（离线可读，检查更新后与云端 update.json 的 changelog 自动合并）
 LOCAL_CHANGELOG = [
+    {
+        "version": "2.5.27",
+        "date": "2026-12-25",
+        "tag": "最新",
+        "title": "工具页新增「彻底重启 WorkBuddy」按钮",
+        "changes": [
+            "工具页右栏新增「🔁 彻底重启 WorkBuddy」：强制关闭 WorkBuddy-app / WorkBuddyAI 后台进程（含系统托盘残留），再自动探测并重新拉起 WorkBuddy.exe。",
+            "适合「任务被中断」、卡死、日志停止滚动时一键恢复干净上下文，不用手动去托盘退出再重开。",
+            "进程路径探测覆盖：进程自带的安装目录 → LOCALAPPDATA Programs → 各盘符 workbuddy 目录 → versions 下的 WorkBuddy-app.exe。",
+        ],
+    },
     {
         "version": "2.5.26",
         "date": "2026-12-25",
