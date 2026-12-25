@@ -51,6 +51,13 @@ Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppInstalledExe}"; WorkingDir
 Name: "{group}\卸载 {#MyAppName}"; Filename: "{uninstallexe}"; Tasks: startmenu
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppInstalledExe}"; WorkingDir: "{app}"; Tasks: desktopicon; IconFilename: "{app}\{#MyAppInstalledExe}"
 
+[Registry]
+; 注册 shenhao-pojia:// 自定义 URL 协议，供网页「上传评分」按钮深链唤起本软件
+Root: HKCU; Subkey: "Software\Classes\shenhao-pojia"; ValueType: string; ValueName: ""; ValueData: "URL:生蚝破甲协议"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\shenhao-pojia"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\shenhao-pojia\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\{#MyAppInstalledExe},0"
+Root: HKCU; Subkey: "Software\Classes\shenhao-pojia\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppInstalledExe}"" ""%1"""
+
 [Run]
 ; 去掉 skipifsilent，确保软件内在线静默更新完成后自动拉起新版本
 Filename: "{app}\{#MyAppInstalledExe}"; Description: "立即运行 {#MyAppName}"; Flags: nowait postinstall

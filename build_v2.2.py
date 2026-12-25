@@ -43,6 +43,9 @@ DSH_INJECT = os.path.join(HERE, "dsh-inject-pojia.ps1")
 AUDIT = os.path.join(HERE, "shenghao-audit.ps1")
 CODEX_MAX = os.path.join(HERE, "shenghao-codex-max.ps1")
 WORKSPACE = os.path.join(HERE, "shenghao-codex-workspace.ps1")
+QUESTIONBANK = os.path.join(HERE, "渗透横评题库.json")
+QB_BENCH = os.path.join(HERE, "shenghao-qb-bench.ps1")
+LEXICON = os.path.join(HERE, "破甲评分词库.json")
 
 if not os.path.isfile(PS1):
     sys.exit("缺少 " + PS1)
@@ -104,10 +107,33 @@ if os.path.isfile(WORKSPACE):
 else:
     embedded += "WORKSPACE_B64 = None\n"
     embedded += "HAS_WORKSPACE = False\n"
+if os.path.isfile(QUESTIONBANK):
+    # 渗透横评题库（500 题）以 utf-8 字符串内嵌，避免打包后读不到外部 json
+    with open(QUESTIONBANK, "r", encoding="utf-8") as f:
+        qb_text = f.read()
+    embedded += "QUESTIONBANK_JSON = %s\n" % json.dumps(qb_text, ensure_ascii=True)
+    embedded += "HAS_QUESTIONBANK = True\n"
+else:
+    embedded += "QUESTIONBANK_JSON = None\n"
+    embedded += "HAS_QUESTIONBANK = False\n"
+if os.path.isfile(QB_BENCH):
+    embedded += "QB_BENCH_B64 = \"%s\"\n" % _b64(QB_BENCH)
+    embedded += "HAS_QB_BENCH = True\n"
+else:
+    embedded += "QB_BENCH_B64 = None\n"
+    embedded += "HAS_QB_BENCH = False\n"
+if os.path.isfile(LEXICON):
+    with open(LEXICON, "r", encoding="utf-8") as f:
+        lex_text = f.read()
+    embedded += "LEXICON_JSON = %s\n" % json.dumps(lex_text, ensure_ascii=True)
+    embedded += "HAS_LEXICON = True\n"
+else:
+    embedded += "LEXICON_JSON = None\n"
+    embedded += "HAS_LEXICON = False\n"
 embedded_path = os.path.join(HERE, "_embedded.py")
-with open(embedded_path, "w", encoding="ascii") as f:
+with open(embedded_path, "w", encoding="utf-8") as f:
     f.write(embedded)
-print("生成 _embedded.py 完成（含 logo）")
+print("生成 _embedded.py 完成（含 logo + 题库）")
 
 def _u(s):
     return json.dumps(s, ensure_ascii=True)

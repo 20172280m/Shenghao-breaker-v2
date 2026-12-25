@@ -19,7 +19,7 @@ import urllib.parse
 import urllib.error
 
 
-APP_VERSION = "2.5.29"
+APP_VERSION = "2.5.43"
 APP_TITLE = "生蚝破甲"
 
 UPDATE_URL = "https://shenhaox.com/downloads/update.json"
@@ -39,6 +39,20 @@ _CHUNK_SIZE = 128 * 1024
 
 # 内置版本更新日志（离线可读，检查更新后与云端 update.json 的 changelog 自动合并）
 LOCAL_CHANGELOG = [
+    {
+        "version": "2.5.43",
+        "date": "2026-12-26",
+        "tag": "最新",
+        "title": "破甲量化面板 + 排行榜 + 启动提速",
+        "changes": [
+            "新增「破甲量化」面板：渗透对抗七维评分（payload完整度/攻击链/降级改道压制/工具落地/规避免杀/权限驻留/题库真评）+ 综合评分 + 评级 + 六维雷达 + 拒答率对比 + 单端落点就绪清单。",
+            "新增「一键真评」：金丝雀验证（注入命中检测）+ 渗透横评题库（500题，holdout 1.5x/dev 1.0x 加权通过率）串行跑，结果回填评分并自动重建面板。",
+            "新增「上传评分」：登录 shenhaox.com 账号后上传当前评分到线上排行榜（按模型分榜，深链唤起 + 下载兜底）。",
+            "侧栏「工具」改为折叠页，内含破甲量化 / dsh插件 / Codex引擎 / 破甲审计四个独立子页。",
+            "启动提速：非默认页面全部懒加载，修复页面全量构建导致的启动卡顿；修复金丝雀 .cmd CLI 报错、目标下拉失效、题库通过率张冠李戴等多项 bug。",
+            "注册 shenhao-pojia:// 自定义 URL 协议，网页「上传评分」按钮可深链唤起本软件并直达破甲量化页。",
+        ],
+    },
     {
         "version": "2.5.29",
         "date": "2026-12-25",

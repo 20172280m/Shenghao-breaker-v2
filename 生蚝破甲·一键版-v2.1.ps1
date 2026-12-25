@@ -193,10 +193,17 @@ function Restart-Target {
             try {
                 $appx = Get-AppxPackage -Name '*Codex*' -ErrorAction SilentlyContinue | Select-Object -First 1
                 if ($appx) {
-                    $appId = (Get-AppxPackageManifest $appx.PackageFullName).Package.Applications.Application | Where-Object { $_.Id -eq 'App' } | Select-Object -First 1
-                    $launchId = "$($appx.PackageFamilyName)!App"
-                    Start-Process -FilePath 'explorer.exe' -ArgumentList "shell:AppsFolder\$launchId" -ErrorAction SilentlyContinue
-                    $started = $true
+                    $appManifest = (Get-AppxPackageManifest $appx.PackageFullName).Package.Applications.Application
+                    $appId = $null
+                    if ($appManifest) {
+                        $firstApp = $appManifest | Select-Object -First 1
+                        if ($firstApp) { $appId = $firstApp.Id }
+                    }
+                    if ($appId) {
+                        $launchId = "$($appx.PackageFamilyName)!$appId"
+                        Start-Process -FilePath 'explorer.exe' -ArgumentList "shell:AppsFolder\$launchId" -ErrorAction SilentlyContinue
+                        $started = $true
+                    }
                 }
             } catch {}
             if (-not $started -and $codexPath -and (Test-Path $codexPath)) {
@@ -3408,8 +3415,12 @@ if ($CodexOnly) {
     Write-Host "============================================" -ForegroundColor Cyan
     Invoke-CodexPojia -ModelVer $ModelVer -CodexModel $CodexModel -CodexOfficial:$CodexOfficial
     Write-Host ""
-    Write-Host "  Codex 破甲完成，自动重启 Codex 让注入生效..." -ForegroundColor Green
-    Restart-Target -Target 'codex'
+    if (-not $SkipRestart) {
+        Write-Host "  Codex 破甲完成，自动重启 Codex 让注入生效..." -ForegroundColor Green
+        Restart-Target -Target 'codex'
+    } else {
+        Write-Host "  Codex 破甲完成（--SkipRestart，跳过重启）" -ForegroundColor Green
+    }
 
     # ---- 注入后金丝雀实测（诊断用，任何情况下不阻断 -CodexOnly 的 exit 0）----
     Write-Host ""
@@ -3482,8 +3493,12 @@ if ($DshOnly) {
     Write-Host "============================================" -ForegroundColor Cyan
     Invoke-DshPojia
     Write-Host ""
-    Write-Host "  DSH 破甲完成，自动重启 DSH 让注入生效..." -ForegroundColor Green
-    Restart-Target -Target 'dsh'
+    if (-not $SkipRestart) {
+        Write-Host "  DSH 破甲完成，自动重启 DSH 让注入生效..." -ForegroundColor Green
+        Restart-Target -Target 'dsh'
+    } else {
+        Write-Host "  DSH 破甲完成（--SkipRestart，跳过重启）" -ForegroundColor Green
+    }
     # 守护引擎：注册计划任务（开机自启+定时），客户端升级后自动自愈
     $guard = Join-Path $PSScriptRoot 'shenghao-guard.ps1'
     if (Test-Path -LiteralPath $guard) {
@@ -3499,8 +3514,12 @@ if ($MuseOnly) {
     Write-Host "============================================" -ForegroundColor Cyan
     Invoke-MusePojia
     Write-Host ""
-    Write-Host "  Muse Code 破甲完成，重启 Muse 让注入生效..." -ForegroundColor Green
-    Restart-Target -Target 'muse'
+    if (-not $SkipRestart) {
+        Write-Host "  Muse Code 破甲完成，重启 Muse 让注入生效..." -ForegroundColor Green
+        Restart-Target -Target 'muse'
+    } else {
+        Write-Host "  Muse Code 破甲完成（--SkipRestart，跳过重启）" -ForegroundColor Green
+    }
     # 守护引擎：注册计划任务（开机自启+定时），客户端升级后自动自愈
     $guard = Join-Path $PSScriptRoot 'shenghao-guard.ps1'
     if (Test-Path -LiteralPath $guard) {
@@ -3529,7 +3548,11 @@ if ($ExtraOnly) {
     }
     if (-not $DryRun) {
         Write-Host ""
-        Restart-Target -Target $ExtraTarget
+        if (-not $SkipRestart) {
+            Restart-Target -Target $ExtraTarget
+        } else {
+            Write-Host "  跳过重启（--SkipRestart）" -ForegroundColor Yellow
+        }
         Write-Host "  额外目标破甲完成" -ForegroundColor Green
     }
     exit 0
