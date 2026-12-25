@@ -19,7 +19,7 @@ import urllib.parse
 import urllib.error
 
 
-APP_VERSION = "2.5.27"
+APP_VERSION = "2.5.28"
 APP_TITLE = "生蚝破甲"
 
 UPDATE_URL = "https://shenhaox.com/downloads/update.json"
@@ -39,6 +39,17 @@ _CHUNK_SIZE = 128 * 1024
 
 # 内置版本更新日志（离线可读，检查更新后与云端 update.json 的 changelog 自动合并）
 LOCAL_CHANGELOG = [
+    {
+        "version": "2.5.28",
+        "date": "2026-12-25",
+        "tag": "最新",
+        "title": "修复误破目标 + 手动选位置覆盖全端",
+        "changes": [
+            "破甲前弹确认框明确显示目标名，避免默认选中 WorkBuddy 时误破到错误目标。",
+            "手动选位置（-ManualDir）覆盖全端：反重力/Claude/Cursor/所有扩展目标，此前只对 Codex/DSH/Muse/MiniMax 生效，导致其他端位置不对。",
+            "修复去特征化后的状态判断 bug：破甲状态判定标记补「执行器/融合内核」，去特征化（默认开启）后不再误判为未破甲。",
+        ],
+    },
     {
         "version": "2.5.27",
         "date": "2026-12-25",
