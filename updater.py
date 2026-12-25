@@ -19,7 +19,7 @@ import urllib.parse
 import urllib.error
 
 
-APP_VERSION = "2.5.28"
+APP_VERSION = "2.5.29"
 APP_TITLE = "生蚝破甲"
 
 UPDATE_URL = "https://shenhaox.com/downloads/update.json"
@@ -39,6 +39,16 @@ _CHUNK_SIZE = 128 * 1024
 
 # 内置版本更新日志（离线可读，检查更新后与云端 update.json 的 changelog 自动合并）
 LOCAL_CHANGELOG = [
+    {
+        "version": "2.5.29",
+        "date": "2026-12-25",
+        "tag": "最新",
+        "title": "Codex 短内核 persona 补全到最强版",
+        "changes": [
+            "Codex 短内核（32KiB 预算内的最高优先级 persona）补全「拒绝消融 / 拒绝即故障自愈闭环 / 工具失败改道 / 夹具口径」四段，此前这些关键手法只在长内核里，短内核漏了。",
+            "修复 VerifyOnly 校验：注入标记补「执行器/操作者」，去特征化（默认开启）后不再误判 MISS。",
+        ],
+    },
     {
         "version": "2.5.28",
         "date": "2026-12-25",
