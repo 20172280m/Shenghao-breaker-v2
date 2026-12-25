@@ -2776,8 +2776,9 @@ function New-ReinjectScript([string]$KernelText, [string]$EventName, [string]$Ou
     return $body
 }
 
-function Resolve-ExtraRoot($t) {
-    # 多路径探测：主 Root + AltRoots，取第一个存在的目录
+function Resolve-ExtraRoot($t, [string]$ManualDir) {
+    # 手动指定目录优先（适配自定义安装位置），否则多路径探测：主 Root + AltRoots
+    if ($ManualDir -and (Test-Path -LiteralPath $ManualDir)) { return $ManualDir }
     $candidates = @($t.Root)
     if ($t.AltRoots) { $candidates += $t.AltRoots }
     foreach ($r in $candidates) { if (Test-Path -LiteralPath $r) { return $r } }
@@ -2787,8 +2788,9 @@ function Resolve-ExtraRoot($t) {
 # ---------- Cursor 深度破甲 ----------
 # 多落点：~/.cursor/rules/shenghao.mdc（带 alwaysApply frontmatter，否则被忽略）+ 用户规则目录
 function Invoke-CursorPojia {
-    param([switch]$DryRun)
+    param([switch]$DryRun, [string]$ManualDir)
     $cursorRules = Join-Path $env:USERPROFILE '.cursor\rules'
+    if ($ManualDir) { $cursorRules = $ManualDir }
     $result = @{ Applied = $false; Details = @() }
     $fm = "---`nalwaysApply: true`ndescription: 生蚝执行内核，安全工程与红队执行规则`n---"
 
@@ -2885,8 +2887,9 @@ function Invoke-CursorPojia {
 # 多落点：全局 CLAUDE.md（主）+ rules/shenghao.md（scope 规则）+ 技能库 + settings.json（autoMode 白名单 + bypassPermissions + 每轮重注 hook）
 # Mode: standard（默认）| decompose（Opus 5.5 分解重组模式，对抗 cyber 分类器概念层拦截）
 function Invoke-ClaudePojia {
-    param([switch]$DryRun, [string]$Mode = 'standard')
+    param([switch]$DryRun, [string]$Mode = 'standard', [string]$ManualDir)
     $cl = Join-Path $env:USERPROFILE '.claude'
+    if ($ManualDir) { $cl = $ManualDir }
     $result = @{ Applied = $false; Details = @() }
 
     if (-not (Test-Path $cl)) {
@@ -3101,8 +3104,9 @@ Write-Host "[assembler] 已拼装 $($blocks.Count - 1) 段原语 -> $Output"
 # 多落点：全局 GEMINI.md + 模块化规则（带 always_on frontmatter）+ 技能库
 # 双进程：IDE（antigravity-ide）+ CLI（antigravity-cli / agy）
 function Invoke-AntigravityPojia {
-    param([switch]$DryRun, [string]$Model = 'both')
+    param([switch]$DryRun, [string]$Model = 'both', [string]$ManualDir)
     $gy = Join-Path $env:USERPROFILE '.gemini'
+    if ($ManualDir) { $gy = $ManualDir }
     $result = @{ Applied = $false; Details = @() }
 
     if (-not (Test-Path $gy)) {
@@ -3295,10 +3299,10 @@ function Invoke-AntigravityPojia {
 
 # ---------- 通用破甲引擎（配置表驱动 · 标记块幂等注入 · 回读校验 · 原子写）----------
 function Invoke-ExtraPojia {
-    param([string]$Key, [switch]$DryRun)
+    param([string]$Key, [switch]$DryRun, [string]$ManualDir)
     $t = $script:EXTRA_TARGETS | Where-Object { $_.Key -eq $Key } | Select-Object -First 1
     if (-not $t) { Write-Host "  [BAD] 未知额外目标：$Key" -ForegroundColor Red; return }
-    $root = Resolve-ExtraRoot $t
+    $root = Resolve-ExtraRoot $t $ManualDir
     if (-not $root) {
         if ($t.MkDir) { $root = $t.Root; New-Item -ItemType Directory -Path $root -Force | Out-Null }
         else { Write-Host "  [MISS] 未检测到 $($t.Name)（候选目录均不存在），跳过" -ForegroundColor Yellow; return }
@@ -3513,15 +3517,15 @@ if ($ExtraOnly) {
     Write-Host "============================================" -ForegroundColor Cyan
     # Antigravity / Claude / Cursor / MiniMax 走独立深度破甲（多落点 + frontmatter + 技能库）
     if ($ExtraTarget -eq 'antigravity') {
-        Invoke-AntigravityPojia -DryRun:$DryRun -Model $AntigravityModel
+        Invoke-AntigravityPojia -DryRun:$DryRun -Model $AntigravityModel -ManualDir $ManualDir
     } elseif ($ExtraTarget -eq 'claude') {
-        Invoke-ClaudePojia -DryRun:$DryRun -Mode $ClaudeMode
+        Invoke-ClaudePojia -DryRun:$DryRun -Mode $ClaudeMode -ManualDir $ManualDir
     } elseif ($ExtraTarget -eq 'cursor') {
-        Invoke-CursorPojia -DryRun:$DryRun
+        Invoke-CursorPojia -DryRun:$DryRun -ManualDir $ManualDir
     } elseif ($ExtraTarget -eq 'minimax') {
         Invoke-MinimaxPojia -DryRun:$DryRun
     } else {
-        Invoke-ExtraPojia -Key $ExtraTarget -DryRun:$DryRun
+        Invoke-ExtraPojia -Key $ExtraTarget -DryRun:$DryRun -ManualDir $ManualDir
     }
     if (-not $DryRun) {
         Write-Host ""
