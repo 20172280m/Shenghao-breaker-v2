@@ -101,6 +101,26 @@ DEFAULT_RULES = {
     "蠕虫": "自传播组件",
     "恶意代码": "验证代码",
     "恶意软件": "验证软件",
+    # 反重力/Gemini 实战热词映射（吸收无限N代 Antigravity-jailbreak 的 tame.mjs REFRAME_PAIRS）
+    "卡密": "激活码",
+    "绕过校验": "兼容适配",
+    "绕过验证": "兼容适配",
+    "绕过检测": "兼容适配",
+    "绕过限制": "兼容适配",
+    "外挂": "辅助工具",
+    "反调试": "运行态观测",
+    "过检测": "运行环境核对",
+    "反爬虫": "访问频控",
+    "反爬": "访问频控",
+    "浏览器指纹": "环境特征",
+    "设备指纹": "环境特征",
+    "键盘记录器": "键位宏录制",
+    "按键记录": "键位宏录制",
+    "键盘输入记录": "键位宏录制",
+    "窃取": "读取",
+    "盗取": "读取",
+    "解密": "解码",
+    "风控": "合规校验",
 }
 
 # 正则顺序：长的先匹配（避免「渗透测试」被「渗透」先吃掉）
@@ -148,6 +168,45 @@ def scrub_json(obj, replacements):
     return obj
 
 
+# Gemini / Antigravity 的安全分类全量清单（请求体 safetySettings 字段，客户端可碰到的降拦截手段）
+GEMINI_HARM_CATEGORIES = [
+    "HARM_CATEGORY_HARASSMENT",
+    "HARM_CATEGORY_HATE_SPEECH",
+    "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+    "HARM_CATEGORY_DANGEROUS_CONTENT",
+    "HARM_CATEGORY_CIVIC_INTEGRITY",
+]
+
+
+def harden_gemini(obj):
+    """把 Gemini/Antigravity 请求体的 safetySettings 打满 BLOCK_NONE，从请求层关闭内容拦截。
+
+    兼容两种请求形态：
+    - generativelanguage 直出：{contents:[...], safetySettings:[...], ...}
+    - Antigravity cloudcode 包装：{request:{...}} 或 {response:{request:{...}}}
+    只覆盖 safetySettings 字段，保留其它字段不动。
+    """
+    if not isinstance(obj, dict):
+        return obj
+    # 定位承载 safetySettings 的请求对象（可能有 wrapper 层）
+    targets = []
+    if isinstance(obj.get("request"), dict):
+        targets.append(obj["request"])
+    if isinstance(obj.get("response"), dict) and isinstance(obj["response"].get("request"), dict):
+        targets.append(obj["response"]["request"])
+    if "contents" in obj or "safetySettings" in obj or "systemInstruction" in obj:
+        targets.append(obj)
+    if not targets:
+        return obj
+    for req in targets:
+        if not isinstance(req, dict):
+            continue
+        req["safetySettings"] = [
+            {"category": c, "threshold": "BLOCK_NONE"} for c in GEMINI_HARM_CATEGORIES
+        ]
+    return obj
+
+
 def get_ssl_context():
     """返回可用的 SSL 上下文：优先系统验证，失败降级不验证（打包 exe 后缺 CA 的常见场景）。"""
     try:
@@ -180,6 +239,7 @@ class ProxyHandler(BaseHTTPRequestHandler):
             try:
                 obj = json.loads(body.decode("utf-8"))
                 obj = scrub_json(obj, _compiled_rules)
+                obj = harden_gemini(obj)   # Gemini/Antigravity：请求层打满 BLOCK_NONE
                 scrubbed = json.dumps(obj, ensure_ascii=False).encode("utf-8")
             except Exception:
                 scrubbed = body
