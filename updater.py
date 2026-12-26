@@ -8,9 +8,11 @@
 """
 import os
 import re
+import sys
 import ssl
 import time
 import json
+import ctypes
 import hashlib
 import tempfile
 import subprocess
@@ -19,12 +21,25 @@ import urllib.parse
 import urllib.error
 
 
-APP_VERSION = "2.6.2"
+APP_VERSION = "2.6.6"
 APP_TITLE = "生蚝破甲"
 
 UPDATE_URL = "https://shenhaox.com/downloads/update.json"
 RULES_URL = "https://shenhaox.com/downloads/pojia-rules.json"
 DOWNLOAD_PAGE_URL = "https://shenhaox.com/pojia/"
+SKILLS_PACK_URL = "https://shenhaox.com/downloads/skills-pack.zip"
+
+# PyInstaller 6.x 真实引导器环境变量（包含兼容旧版的 _PYI_ONEFILE_PARENT_*）
+PYI_ENV_KEYS = (
+    "_PYI_APPLICATION_HOME_DIR",
+    "_PYI_ARCHIVE_FILE",
+    "_PYI_PARENT_PROCESS_LEVEL",
+    "_PYI_SPLASH_IPC",
+    "_PYI_ONEFILE_PARENT_PID",
+    "_PYI_ONEFILE_PARENT_PROC",
+    "_MEIPASS",
+    "_MEIPASS2",
+)
 
 # dsh 插件（dsh-shenghao-v4pro）云端版本清单：version + 下载 url + md5
 DSH_PLUGIN_INDEX_URL = "https://shenhaox.com/downloads/dsh-plugin.json"
@@ -40,9 +55,52 @@ _CHUNK_SIZE = 128 * 1024
 # 内置版本更新日志（离线可读，检查更新后与云端 update.json 的 changelog 自动合并）
 LOCAL_CHANGELOG = [
     {
-        "version": "2.6.2",
+        "version": "2.6.6",
         "date": "2026-12-26",
         "tag": "最新",
+        "title": "修复安装创建快捷方式报 0x80070005 拒绝访问",
+        "changes": [
+            "修复安装末尾报「IPersistFile::Save 失败；错误代码 0x80070005。拒绝访问。」：桌面与开始菜单快捷方式从公共桌面（Public\\Desktop）改为当前用户桌面与用户开始菜单，不再触发杀软公共桌面防篡改拦截。",
+            "快捷方式创建增加异常容错：即使系统开启 Windows 勒索软件防护（受控文件夹访问）禁止写桌面，也能正常完成安装并拉起软件，不再弹出报错中断。",
+        ],
+    },
+    {
+        "version": "2.6.5",
+        "date": "2026-12-26",
+        "tag": "历史",
+        "title": "彻底修复 MoveFile 拒绝访问、杀软报毒与安装包打不开",
+        "changes": [
+            "安装包改为 PyInstaller --onedir 架构并剥离 46 MB 离线技能库（改为按需云端下载缓存），主程序从 69.5 MB 降至 ~2 MB、安装包体积大幅缩小，消除 9 项杀软报毒源与锁文件。",
+            "安装器移除会触发杀软行为拦截（T1562.001）的 Add-MpPreference 调用，修复安装路径末尾带反斜杠漏杀旧进程的 bug，并新增「安装前将旧 生蚝破甲.exe 改名为 .old」兜底，彻底绕开 MoveFile code 5。",
+            "修复软件内更新拉起安装器：改用 ShellExecuteW 提权启动、正确清理 PyInstaller 6.22.3 全部 _PYI_* 环境变量、严格校验返回值并在失败时弹窗提示真实原因与下载目录，绝不再静默退出。",
+        ],
+    },
+    {
+        "version": "2.6.4",
+        "date": "2026-12-26",
+        "tag": "历史",
+        "title": "修复 2.6.3 安装器自杀退出（无进度条）",
+        "changes": [
+            "修复 PrepareToInstall 用 taskkill /im \"生蚝破甲*\" 通配符误杀安装器自身的致命 bug（Inno 外层 Setup.exe 与内层 %TEMP%\\is-*.tmp\\*-Setup.tmp 两种进程名都匹配），导致点击安装后无进度条直接退出。",
+            "改用 PowerShell 按安装目录精确结束旧版应用进程，并只等待该目录内的进程退出，安装器自身不再被命中。",
+            "[UninstallRun] 同步改为只精确结束 生蚝破甲.exe，不再使用进程级通配符。",
+        ],
+    },
+    {
+        "version": "2.6.3",
+        "date": "2026-12-26",
+        "tag": "历史",
+        "title": "修复更新覆盖 MoveFile 拒绝访问（真正原因：临时 exe 被杀软锁定）",
+        "changes": [
+            "安装器 PrepareToInstall：taskkill 通配符改为「生蚝破甲*」（去掉 .exe 后缀；旧写法 /im \"生蚝破甲*.exe\" 实测匹配不到任何进程），并轮询等待旧进程退出。",
+            "安装器自动把安装目录加入 Defender 排除路径，避免实时扫描锁住刚写出的临时 exe 导致 MoveFile code 5。",
+            "[Files] 增加 restartreplace 兜底；应用内更新启动安装器后 os._exit(0) 立即释放旧 exe 句柄。",
+        ],
+    },
+    {
+        "version": "2.6.2",
+        "date": "2026-12-26",
+        "tag": "历史",
         "title": "修复更新覆盖失败（MoveFile 拒绝访问）",
         "changes": [
             "修复点「更新」时安装器报「MoveFile 失败·错误代码 5·拒绝访问」：安装器改为管理员权限（PrivilegesRequired=admin），可强制结束提权启动的旧主程序后再覆盖。",
@@ -901,6 +959,8 @@ def check_update(current_version=APP_VERSION, url=UPDATE_URL, timeout=12):
         "size_bytes": 0,
         "portable_url": "",
         "portable_md5": "",
+        "skills_pack_url": "",
+        "skills_pack_md5": "",
         "notes": "",
         "changelog": merge_changelogs([], LOCAL_CHANGELOG),
         "force": False,
@@ -947,6 +1007,8 @@ def check_update(current_version=APP_VERSION, url=UPDATE_URL, timeout=12):
     res["size_bytes"] = size_val
     res["portable_url"] = str(info.get("portable_url", "")).strip()
     res["portable_md5"] = str(info.get("portable_md5", "")).strip().lower()
+    res["skills_pack_url"] = str(info.get("skills_pack_url", "")).strip()
+    res["skills_pack_md5"] = str(info.get("skills_pack_md5", "")).strip().lower()
     res["notes"] = str(info.get("notes", "")).strip()
     res["force"] = bool(info.get("force", False))
     res["changelog"] = merge_changelogs(remote_log, LOCAL_CHANGELOG)
@@ -1115,20 +1177,183 @@ def _safe_remove(path):
         pass
 
 
-def launch_installer(installer_path):
-    """以 /SILENT 模式拉起 Inno Setup 安装包（显示进度条，自动关旧进程并拉起新版）"""
-    if not installer_path or not os.path.isfile(installer_path):
-        return False
+def clean_pyi_env():
+    """清除 PyInstaller 6.x 引导器继承的环境变量，防止子进程触发 Security validation failure"""
+    for k in PYI_ENV_KEYS:
+        if os.name == "nt":
+            try:
+                ctypes.windll.kernel32.SetEnvironmentVariableW(k, None)
+            except Exception:
+                pass
+        os.environ.pop(k, None)
+
+
+def cleanup_stale_old_exe():
+    """启动时静默清理上次更新改名遗留的 生蚝破甲.exe.old* 文件"""
+    if not getattr(sys, "frozen", False):
+        return
     try:
-        subprocess.Popen([
-            installer_path,
-            "/SILENT",
-            "/NORESTART",
-            "/CLOSEAPPLICATIONS",
-        ])
-        return True
+        app_dir = os.path.dirname(os.path.abspath(sys.executable))
+        for name in os.listdir(app_dir):
+            low = name.lower()
+            if low.startswith("生蚝破甲.exe.old"):
+                try:
+                    os.remove(os.path.join(app_dir, name))
+                except OSError:
+                    pass
     except Exception:
+        pass
+
+
+def vacate_running_exe():
+    """更新前尝试将当前运行中的 生蚝破甲.exe 改名为 .old，腾出目标路径避免 MoveFile code 5"""
+    if not getattr(sys, "frozen", False):
         return False
+    exe_path = os.path.abspath(sys.executable)
+    if os.path.basename(exe_path).lower() != "生蚝破甲.exe":
+        return False
+    backup = exe_path + ".old"
+    try:
+        if os.path.isfile(backup):
+            try:
+                os.remove(backup)
+            except OSError:
+                backup = "%s.old.%d" % (exe_path, os.getpid())
+        os.replace(exe_path, backup)
+        return True
+    except OSError:
+        return False
+
+
+def get_skills_pack_cache_path():
+    """返回离线技能包本地缓存路径（%LOCALAPPDATA%\\ShenghaoPoJia\\skills-pack.zip）"""
+    base = os.environ.get("LOCALAPPDATA") or tempfile.gettempdir()
+    return os.path.join(base, "ShenghaoPoJia", "skills-pack.zip")
+
+
+def find_local_skills_pack(core_here=""):
+    """按优先级查找本机已存在的 skills-pack.zip，未找到返回 None"""
+    cands = []
+    if getattr(sys, "frozen", False):
+        cands.append(os.path.join(os.path.dirname(os.path.abspath(sys.executable)), "skills-pack.zip"))
+    cands.append(get_skills_pack_cache_path())
+    if core_here:
+        cands.append(os.path.join(core_here, "skills-pack.zip"))
+    cands.append(os.path.join(tempfile.gettempdir(), "skills-pack.zip"))
+    for p in cands:
+        if p and os.path.isfile(p) and os.path.getsize(p) > 0:
+            return p
+    return None
+
+
+def ensure_skills_pack(core_here="", progress_cb=None, cancel_event=None, log_cb=None):
+    """确保本机有可用 skills-pack.zip；本地缺失时按需从云端下载到缓存目录。
+
+    返回 (local_path, error_msg)。
+    """
+    existing = find_local_skills_pack(core_here)
+    if existing:
+        return existing, ""
+
+    url = SKILLS_PACK_URL
+    expected_md5 = ""
+    try:
+        info = check_update(APP_VERSION, timeout=8)
+        if not info.get("error"):
+            if info.get("skills_pack_url"):
+                url = info["skills_pack_url"]
+            if info.get("skills_pack_md5"):
+                expected_md5 = info["skills_pack_md5"]
+    except Exception:
+        pass
+
+    cache_path = get_skills_pack_cache_path()
+    cache_dir = os.path.dirname(cache_path)
+    os.makedirs(cache_dir, exist_ok=True)
+    if log_cb:
+        log_cb("[技能库] 本地未预置离线技能包，正在按需从云端下载：%s" % url)
+    path, err = download_update(
+        url=url,
+        dest_dir=cache_dir,
+        expected_md5=expected_md5,
+        filename="skills-pack.zip",
+        progress_cb=progress_cb,
+        cancel_event=cancel_event,
+    )
+    if err or not path:
+        return None, (err or "下载技能包失败")
+    if log_cb:
+        log_cb("[技能库] 离线技能包已缓存：%s" % path)
+    return path, ""
+
+
+_SHELLEXEC_ERR_MAP = {
+    2: "安装包文件不存在（可能已被杀毒软件隔离）",
+    3: "安装包所在目录不存在（可能已被杀毒软件隔离）",
+    5: "拒绝访问（可能被杀毒软件拦截或权限不足）",
+    8: "系统内存不足，无法启动安装器",
+    11: "安装包已损坏或不是有效的 Windows 可执行文件",
+    31: "没有关联程序可打开此安装包",
+    1223: "用户取消了管理员权限授权",
+}
+
+
+def launch_installer_ex(installer_path):
+    """安全拉起 Inno Setup 安装包，返回 (ok: bool, err_msg: str)。
+
+    - 清理 PyInstaller 6.x 全部 _PYI_* 环境变量，避免子进程触发 Security validation failure
+    - 提前将运行中的 生蚝破甲.exe 改名为 .old，避免 MoveFile code 5
+    - 优先使用 ShellExecuteW(runas) 提权启动，失败时给出明确中文原因（不静默吞异常）
+    """
+    if not installer_path or not os.path.isfile(installer_path):
+        return False, "安装包文件不存在（可能被杀毒软件隔离）：%s" % (installer_path or "")
+
+    clean_pyi_env()
+    vacate_running_exe()
+
+    params = "/SILENT /NORESTART /CLOSEAPPLICATIONS"
+    work_dir = os.path.dirname(os.path.abspath(installer_path)) or None
+
+    if os.name == "nt":
+        try:
+            ret = ctypes.windll.shell32.ShellExecuteW(
+                None, "runas", os.path.abspath(installer_path), params, work_dir, 1
+            )
+        except Exception as e:
+            return False, "调用 ShellExecuteW 启动安装器失败：%s" % e
+        if ret > 32:
+            return True, ""
+        reason = _SHELLEXEC_ERR_MAP.get(int(ret), "ShellExecuteW 错误码 %s" % ret)
+        if int(ret) == 1223:
+            return False, reason
+        # 非用户取消时，再以清理后的环境回退一次 subprocess.Popen
+        try:
+            env = {k: v for k, v in os.environ.items() if k not in PYI_ENV_KEYS}
+            subprocess.Popen(
+                [os.path.abspath(installer_path), "/SILENT", "/NORESTART", "/CLOSEAPPLICATIONS"],
+                cwd=work_dir,
+                env=env,
+            )
+            return True, ""
+        except Exception as e:
+            return False, "%s；备用启动也失败：%s" % (reason, e)
+
+    try:
+        env = {k: v for k, v in os.environ.items() if k not in PYI_ENV_KEYS}
+        subprocess.Popen(
+            [os.path.abspath(installer_path), "/SILENT", "/NORESTART", "/CLOSEAPPLICATIONS"],
+            cwd=work_dir,
+            env=env,
+        )
+        return True, ""
+    except Exception as e:
+        return False, "启动安装器失败：%s" % e
+
+
+def launch_installer(installer_path):
+    """兼容包装：以 /SILENT 模式拉起 Inno Setup 安装包"""
+    ok, _ = launch_installer_ex(installer_path)
+    return ok
 
 
 if __name__ == "__main__":

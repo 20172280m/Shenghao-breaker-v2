@@ -70,14 +70,15 @@ def build_artifacts(ver):
     if not iscc:
         sys.exit("未找到 Inno Setup 6 (ISCC.exe)")
 
-    src_exe = os.path.join(HERE, "dist", "生蚝破甲-v%s.exe" % ver)
+    src_dir = os.path.join(HERE, "dist", "生蚝破甲-v%s-dir" % ver)
+    src_exe = os.path.join(src_dir, "生蚝破甲.exe")
     if not os.path.isfile(src_exe):
-        sys.exit("缺少打包产物: " + src_exe)
+        sys.exit("缺少 --onedir 打包产物: " + src_exe)
 
     run_step([
         iscc,
         "/DMyAppVersion=" + ver,
-        "/DSrcExe=" + src_exe,
+        "/DSrcDir=" + src_dir,
         ISS_PATH,
     ])
 
@@ -102,6 +103,13 @@ def generate_update_json(ver, setup_path, exe_path):
         changes = "；".join(latest_entry.get("changes", [])[:3])
         notes = ("%s：%s" % (title, changes)).strip("：")
 
+    skills_zip_path = os.path.join(HERE, "skills-pack.zip")
+    skills_md5 = ""
+    skills_size = 0
+    if os.path.isfile(skills_zip_path):
+        skills_md5 = md5_file(skills_zip_path)
+        skills_size = os.path.getsize(skills_zip_path)
+
     manifest = {
         "version": ver,
         "date": date_str,
@@ -115,6 +123,10 @@ def generate_update_json(ver, setup_path, exe_path):
         "force": False,
         "changelog": updater.LOCAL_CHANGELOG,
     }
+    if skills_md5:
+        manifest["skills_pack_url"] = updater.SKILLS_PACK_URL
+        manifest["skills_pack_md5"] = skills_md5
+        manifest["skills_pack_size_bytes"] = skills_size
 
     local_json = os.path.join(HERE, "dist", "update.json")
     with open(local_json, "w", encoding="utf-8") as f:
@@ -124,6 +136,8 @@ def generate_update_json(ver, setup_path, exe_path):
     print("[清单] 已生成:", local_json)
     print("       Setup: %d bytes (%.1f MB) MD5=%s" % (setup_size, setup_size / 1048576, setup_md5))
     print("       Exe:   %d bytes (%.1f MB) MD5=%s" % (exe_size, exe_size / 1048576, exe_md5))
+    if skills_md5:
+        print("       Skills: %d bytes (%.1f MB) MD5=%s" % (skills_size, skills_size / 1048576, skills_md5))
     return local_json, manifest
 
 
@@ -191,7 +205,7 @@ def generate_proxy_rules():
     return json_path
 
 
-def sync_local_site(setup_path, exe_path, json_path, rules_path=None, dsh_json_path=None, dsh_zip_path=None):
+def sync_local_site(setup_path, exe_path, json_path, rules_path=None, dsh_json_path=None, dsh_zip_path=None, skills_zip_path=None):
     if not os.path.isdir(SITE_DOWNLOADS):
         print("[跳过] 未找到本地官网镜像目录:", SITE_DOWNLOADS)
         return
@@ -204,19 +218,33 @@ def sync_local_site(setup_path, exe_path, json_path, rules_path=None, dsh_json_p
             dst = os.path.join(SITE_DOWNLOADS, os.path.basename(extra))
             shutil.copy2(extra, dst)
             print("[镜像] 已同步:", dst)
+    if skills_zip_path and os.path.isfile(skills_zip_path):
+        dst = os.path.join(SITE_DOWNLOADS, "skills-pack.zip")
+        need_copy = True
+        if os.path.isfile(dst):
+            try:
+                need_copy = (
+                    os.path.getsize(dst) != os.path.getsize(skills_zip_path)
+                    or int(os.path.getmtime(dst)) != int(os.path.getmtime(skills_zip_path))
+                )
+            except OSError:
+                need_copy = True
+        if need_copy:
+            shutil.copy2(skills_zip_path, dst)
+            print("[镜像] 已同步:", dst)
+        else:
+            print("[镜像] skills-pack.zip 未变化，跳过复制")
 
 
-# ---------- 官网 /pojia/ 页面版本号同步 ----------
+# ---------- 官网 /pojia/ 页面与首页版本号同步 ----------
 SITE_POJIA_INDEX = r"D:\生蚝\生蚝的网站\官网前端\shengao-site\pojia\index.html"
 REMOTE_POJIA_INDEX = "/var/www/shengao-site/pojia/index.html"
+SITE_HOME_INDEX = r"D:\生蚝\生蚝的网站\官网前端\shengao-site\index.html"
+REMOTE_HOME_INDEX = "/var/www/shengao-site/index.html"
 
 
-def sync_pojia_page(ver):
-    """把官网 /pojia/index.html 里写死的版本号与下载链接同步为当前 ver，返回改动后的本地文件路径。
-
-    页面是手写静态 HTML，版本号不动态读 update.json，发版时若不同步会导致「下载目录是新版、页面按钮是旧版」脱节。
-    用正则精准替换：展示版本号（vX.Y.Z）与下载链接（生蚝破甲-vX.Y.Z[-Setup].exe），不动 changelog 历史条目。
-    """
+def sync_pojia_page(ver, setup_size=None, exe_size=None, setup_md5=None):
+    """把官网 /pojia/index.html 里写死的版本号、下载链接、文件大小与安装包 MD5 同步为当前版本。"""
     if not os.path.isfile(SITE_POJIA_INDEX):
         print("[跳过] 未找到官网破甲页面:", SITE_POJIA_INDEX)
         return None
@@ -224,17 +252,39 @@ def sync_pojia_page(ver):
     with open(SITE_POJIA_INDEX, "r", encoding="utf-8") as f:
         html = f.read()
 
-    # 1. 展示版本号：v2.5.16 这类（title/description/span/标题/进阶能力标签）。用当前版本替换旧版本号。
-    #    匹配形如「v2.5.0」「v2.5.16」等，但排除「v2.5.0-Setup.exe / v2.5.0.exe」里的（那些归下载链接正则处理）。
+    # 1. 展示版本号
     html = re.sub(r"v\d+\.\d+\.\d+(?!-Setup\.exe)(?!\.exe)", "v" + ver, html)
 
-    # 2. 下载链接：生蚝破甲-vX.Y.Z-Setup.exe 与 生蚝破甲-vX.Y.Z.exe
+    # 2. 下载链接
     html = re.sub(r"生蚝破甲-v\d+\.\d+\.\d+-Setup\.exe", "生蚝破甲-v%s-Setup.exe" % ver, html)
     html = re.sub(r"生蚝破甲-v\d+\.\d+\.\d+\.exe", "生蚝破甲-v%s.exe" % ver, html)
 
+    # 3. 安装包与单文件版文件大小（精确匹配下载按钮内的 pj-dl-sub）
+    if setup_size:
+        setup_mb = "%.1f MB" % (setup_size / 1048576.0)
+        html = re.sub(
+            r'(<span>下载安装包 Setup（推荐）</span>\s*<span class="pj-dl-sub">)\d+(?:\.\d+)?\s*MB',
+            r'\g<1>' + setup_mb,
+            html,
+        )
+    if exe_size:
+        exe_mb = "%.1f MB" % (exe_size / 1048576.0)
+        html = re.sub(
+            r'(<span>下载单文件免安装 exe</span>\s*<span class="pj-dl-sub">)\d+(?:\.\d+)?\s*MB',
+            r'\g<1>' + exe_mb,
+            html,
+        )
+    # 4. 安装包 MD5
+    if setup_md5:
+        html = re.sub(
+            r'(安装包 MD5：<code[^>]*>)[0-9a-fA-F]{32}(</code>)',
+            r'\g<1>' + setup_md5 + r'\g<2>',
+            html,
+        )
+
     with open(SITE_POJIA_INDEX, "w", encoding="utf-8") as f:
         f.write(html)
-    print("[破甲页面] 已同步版本号与下载链接至:", SITE_POJIA_INDEX)
+    print("[破甲页面] 已同步版本号、下载链接、文件大小与 MD5 至:", SITE_POJIA_INDEX)
     return SITE_POJIA_INDEX
 
 
@@ -247,11 +297,40 @@ def upload_pojia_page(local_page):
     tmp_html = os.path.join(tmp_dir, "index.html")
     shutil.copy2(local_page, tmp_html)
     run_step(["scp", "-o", "BatchMode=yes", tmp_html, "%s:%s" % (SSH_HOST, REMOTE_POJIA_INDEX)])
+    run_step(["ssh", "-o", "BatchMode=yes", SSH_HOST, "chmod 644 %s" % REMOTE_POJIA_INDEX])
     shutil.rmtree(tmp_dir, ignore_errors=True)
     print("[破甲页面] 已上传至 %s" % REMOTE_POJIA_INDEX)
 
 
-def upload_to_server(ver, setup_path, exe_path, json_path, rules_path=None, dsh_json_path=None, dsh_zip_path=None, proxy_rules_path=None):
+def sync_home_page(ver):
+    """把官网首页 index.html 里写死的破甲版本号同步为当前 ver。"""
+    if not os.path.isfile(SITE_HOME_INDEX):
+        print("[跳过] 未找到官网首页:", SITE_HOME_INDEX)
+        return None
+    import re
+    with open(SITE_HOME_INDEX, "r", encoding="utf-8") as f:
+        html = f.read()
+    new_html = re.sub(r"(AI 客户端合一\s*·\s*)v\d+\.\d+\.\d+", r"\g<1>v" + ver, html)
+    with open(SITE_HOME_INDEX, "w", encoding="utf-8") as f:
+        f.write(new_html)
+    print("[官网首页] 已同步版本号至:", SITE_HOME_INDEX)
+    return SITE_HOME_INDEX
+
+
+def upload_home_page(local_page):
+    """把本地改好的官网首页 index.html 上传到服务器。"""
+    if not local_page or not os.path.isfile(local_page):
+        return
+    tmp_dir = tempfile.mkdtemp(prefix="home_page_")
+    tmp_html = os.path.join(tmp_dir, "index.html")
+    shutil.copy2(local_page, tmp_html)
+    run_step(["scp", "-o", "BatchMode=yes", tmp_html, "%s:%s" % (SSH_HOST, REMOTE_HOME_INDEX)])
+    run_step(["ssh", "-o", "BatchMode=yes", SSH_HOST, "chmod 644 %s" % REMOTE_HOME_INDEX])
+    shutil.rmtree(tmp_dir, ignore_errors=True)
+    print("[官网首页] 已上传至 %s" % REMOTE_HOME_INDEX)
+
+
+def upload_to_server(ver, setup_path, exe_path, json_path, rules_path=None, dsh_json_path=None, dsh_zip_path=None, proxy_rules_path=None, skills_zip_path=None):
     setup_name = os.path.basename(setup_path)
     exe_name = os.path.basename(exe_path)
 
@@ -311,6 +390,26 @@ def upload_to_server(ver, setup_path, exe_path, json_path, rules_path=None, dsh_
         remote_cmd += " && mv -f dsh-plugin-zip-upload.tmp dsh-shenghao-v4pro-pack.zip && chmod 644 dsh-shenghao-v4pro-pack.zip"
     if local_proxy_rules:
         remote_cmd += " && mv -f proxy-rules-upload.tmp shenghao-proxy-rules.json && chmod 644 shenghao-proxy-rules.json"
+    # 远端 skills-pack.zip MD5 去重上传
+    upload_skills = False
+    if skills_zip_path and os.path.isfile(skills_zip_path):
+        local_skills_md5 = md5_file(skills_zip_path)
+        chk = subprocess.run(
+            ["ssh", "-o", "BatchMode=yes", SSH_HOST, "md5sum %s/skills-pack.zip 2>/dev/null || true" % REMOTE_DIR],
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+        )
+        remote_md5 = (chk.stdout.strip().split()[0].lower() if chk.stdout.strip() else "")
+        if remote_md5 != local_skills_md5:
+            print("[技能包] 远端不存在或 MD5 变更（本地 %s / 远端 %s），准备上传..." % (local_skills_md5, remote_md5 or "无"))
+            local_skills = os.path.join(tmp_dir, "skills-pack.zip")
+            shutil.copy2(skills_zip_path, local_skills)
+            run_step(["scp", "-o", "BatchMode=yes", local_skills, "%s:%s/skills-pack-upload.tmp" % (SSH_HOST, REMOTE_DIR)])
+            upload_skills = True
+        else:
+            print("[技能包] 远端 skills-pack.zip MD5 一致，跳过重复上传")
+
+    if upload_skills:
+        remote_cmd += " && mv -f skills-pack-upload.tmp skills-pack.zip && chmod 644 skills-pack.zip"
     run_step(["ssh", "-o", "BatchMode=yes", SSH_HOST, remote_cmd])
 
     # 清理临时 ASCII 副本
@@ -335,16 +434,21 @@ def main():
     if not os.path.isfile(exe_path) or not os.path.isfile(setup_path):
         sys.exit("缺少产物文件: %s 或 %s" % (exe_path, setup_path))
 
-    json_path, _ = generate_update_json(ver, setup_path, exe_path)
+    json_path, manifest = generate_update_json(ver, setup_path, exe_path)
     rules_path = updater.build_rules_file(os.path.join(HERE, "pojia-rules.json"))
     dsh_json_path, dsh_zip_path, _ = generate_dsh_plugin_json()
     proxy_rules_path = generate_proxy_rules()
-    sync_local_site(setup_path, exe_path, json_path, rules_path, dsh_json_path, dsh_zip_path)
-    pojia_page = sync_pojia_page(ver)
+    skills_zip_path = os.path.join(HERE, "skills-pack.zip")
+    if not os.path.isfile(skills_zip_path):
+        skills_zip_path = None
+    sync_local_site(setup_path, exe_path, json_path, rules_path, dsh_json_path, dsh_zip_path, skills_zip_path)
+    pojia_page = sync_pojia_page(ver, manifest.get("size_bytes"), manifest.get("portable_size_bytes"), manifest.get("md5"))
+    home_page = sync_home_page(ver)
 
     if not args.skip_upload:
-        upload_to_server(ver, setup_path, exe_path, json_path, rules_path, dsh_json_path, dsh_zip_path, proxy_rules_path)
+        upload_to_server(ver, setup_path, exe_path, json_path, rules_path, dsh_json_path, dsh_zip_path, proxy_rules_path, skills_zip_path)
         upload_pojia_page(pojia_page)
+        upload_home_page(home_page)
     else:
         print("[跳过] --skip-upload 已启用，未上传到服务器")
 

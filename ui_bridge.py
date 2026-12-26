@@ -415,7 +415,7 @@ class WebApi:
                 with open(tmp_zip, "wb") as f:
                     f.write(c._b64(c.ZIP_B64))
             else:
-                tmp_zip = None
+                tmp_zip = updater.find_local_skills_pack(c.HERE)
             if c.HAS_VERIFY and c.VERIFY_B64:
                 with open(tmp_verify, "wb") as f:
                     f.write(c._b64(c.VERIFY_B64))
@@ -427,15 +427,38 @@ class WebApi:
             return tmp_ps1, tmp_zip, tmp_verify
 
         src_ps1 = os.path.join(c.HERE, "生蚝破甲·一键版-v2.1.ps1")
-        src_zip = os.path.join(c.HERE, "skills-pack.zip")
+        src_zip = updater.find_local_skills_pack(c.HERE)
         src_verify = os.path.join(c.HERE, "shenghao-verify.ps1")
         if not os.path.isfile(src_ps1):
             return None, None, None
         return (
             src_ps1,
-            src_zip if os.path.isfile(src_zip) else None,
+            src_zip,
             src_verify if os.path.isfile(src_verify) else None,
         )
+
+    def _resolve_skills_zip(self, existing_zip=None, required=False):
+        """查找或按需下载 skills-pack.zip，返回路径或 None"""
+        z = existing_zip or updater.find_local_skills_pack(self.core.HERE)
+        if z:
+            return z
+        def on_prog(done, total, speed):
+            if total > 0:
+                self._status("下载离线技能包 %.0f%%…" % (done * 100.0 / total), True)
+        z, err = updater.ensure_skills_pack(
+            self.core.HERE,
+            progress_cb=on_prog,
+            log_cb=self._log,
+        )
+        if not z:
+            msg = "无法获取离线技能包（%s）" % (err or "未知错误")
+            if required:
+                self._log("[技能库] %s，请稍后在云端技能市场按分类下载" % msg)
+                self._toast("技能包下载失败，可改用云端技能市场按需下载", "err")
+            else:
+                self._log("[技能库] %s，将仅执行核心破甲" % msg)
+            return None
+        return z
 
     def _release_named(self, b64_attr, has_attr, filename):
         c = self.core
@@ -556,13 +579,18 @@ class WebApi:
             return False
 
         def fn():
-            ps1, _, _ = self._release()
+            ps1, skills_zip, _ = self._release()
             if not ps1:
                 self._log("[ERR] 主破甲脚本缺失")
                 self._toast("主破甲脚本缺失", "err")
                 return
+            run_args = list(args)
+            if (target == "dsh" or (target == "workbuddy" and "-SkipSkills" not in run_args)):
+                z = self._resolve_skills_zip(skills_zip, required=False)
+                if z and "-SkillsZip" not in run_args:
+                    run_args += ["-SkillsZip", z]
             self._log("[%s] 开始破甲注入…" % desc)
-            code = self._run_ps(ps1, args, desc)
+            code = self._run_ps(ps1, run_args, desc)
             self.scan_env(silent=True)
             if code == 0:
                 self._toast("%s 破甲完成，请重启客户端生效" % desc, "ok")
@@ -578,16 +606,24 @@ class WebApi:
             return False
 
         def fn():
-            ps1, _, _ = self._release()
+            ps1, skills_zip, _ = self._release()
             if not ps1:
                 self._log("[ERR] 主破甲脚本缺失")
                 return
             ok = 0
             total = len(targets)
+            dl_failed = False
             for idx, t in enumerate(targets, 1):
                 args, desc = self._build_pojia_args(t["key"], opts)
                 if args is None:
                     continue
+                if (t["key"] == "dsh" or (t["key"] == "workbuddy" and "-SkipSkills" not in args)):
+                    if not skills_zip and not dl_failed:
+                        skills_zip = self._resolve_skills_zip(None, required=False)
+                        if not skills_zip:
+                            dl_failed = True
+                    if skills_zip and "-SkillsZip" not in args:
+                        args = list(args) + ["-SkillsZip", skills_zip]
                 self._status("批量破甲 [%d/%d] %s…" % (idx, total, t["name"]), True)
                 self._log("[批量 %d/%d] 开始注入 %s…" % (idx, total, desc))
                 if self._run_ps(ps1, args, desc) == 0:
@@ -926,15 +962,18 @@ class WebApi:
         targets = [k for (_, k, _, _) in self._skill_targets] if target == "all" else [target]
 
         def fn():
-            ps1, _, _ = self._release()
+            ps1, skills_zip, _ = self._release()
             if not ps1:
                 self._log("[ERR] 主破甲脚本缺失")
+                return
+            z = self._resolve_skills_zip(skills_zip, required=True)
+            if not z:
                 return
             ok = 0
             for idx, k in enumerate(targets, 1):
                 nm = self._skill_name_map.get(k, k)
                 self._log("[技能库] [%d/%d] 正在注入 %s…" % (idx, len(targets), nm))
-                if self._run_ps(ps1, ["-SkillsOnly", "-SkillsTarget", k], "技能库-" + k) == 0:
+                if self._run_ps(ps1, ["-SkillsOnly", "-SkillsTarget", k, "-SkillsZip", z], "技能库-" + k) == 0:
                     ok += 1
             self.scan_env(silent=True)
             self._toast("技能库注入完成：%d / %d" % (ok, len(targets)), "ok" if ok == len(targets) else "err")
@@ -1293,7 +1332,7 @@ class WebApi:
                     int(done), int(total), json.dumps(updater.format_size(speed) + "/s"), json.dumps(txt, ensure_ascii=False)))
 
             path, err = updater.download_update(
-                url=url, dest_dir=tempfile.gettempdir(),
+                url=url, dest_dir=None,
                 expected_md5=info.get("md5", ""),
                 progress_cb=on_prog, cancel_event=self._update_cancel,
             )
@@ -1302,13 +1341,26 @@ class WebApi:
                 self._emit("window.__shx && window.__shx.updateProgress(0,0,'','HIDE')")
                 return
             self._toast("校验通过，正在启动安装器更新…", "ok")
+            ok, launch_err = updater.launch_installer_ex(path)
+            if not ok:
+                self._log("[更新] 启动安装器失败：%s（路径：%s）" % (launch_err, path))
+                self._emit("window.__shx && window.__shx.updateProgress(0,0,'','HIDE')")
+                self._toast("启动安装器失败：%s" % launch_err, "err")
+                try:
+                    if os.path.isdir(os.path.dirname(path)):
+                        os.startfile(os.path.dirname(path))
+                except Exception:
+                    pass
+                return
             try:
-                updater.launch_installer(path)
-                time.sleep(0.5)
+                time.sleep(0.4)
                 if self._win:
                     self._win.destroy()
-            except Exception as e:
-                self._toast("启动安装器失败：%s" % e, "err")
+            except Exception:
+                pass
+            # 立即结束整个进程，彻底释放旧 exe 句柄
+            time.sleep(0.3)
+            os._exit(0)
 
         threading.Thread(target=worker, daemon=True).start()
         return True

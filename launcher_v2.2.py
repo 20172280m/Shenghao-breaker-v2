@@ -129,6 +129,7 @@ APP_TITLE = "生蚝破甲"
 QQ_GROUP = "767844986"
 SITE_URL = "https://shenhaox.com"
 HERE = os.path.dirname(os.path.abspath(__file__))
+APP_DIR = os.path.dirname(os.path.abspath(sys.executable)) if getattr(sys, "frozen", False) else HERE
 
 
 def _enable_hidpi():
@@ -160,16 +161,9 @@ def is_admin():
 
 
 def run_as_admin():
-    # 自提权重启前，清除 PyInstaller onefile 引导程序继承的父进程 PID 环境变量。
-    # 否则新实例会继承指向「已退出父进程」的 _PYI_ONEFILE_PARENT_PID，
-    # 触发 PyInstaller >=6.22.1 的安全校验弹窗：
-    #   Security validation failure: invalid originating onefile parent process (PID not found)!
-    # 用 SetEnvironmentVariableW 清除真实环境块（ShellExecuteW 读取的是进程环境块，非 os.environ 副本）。
-    _kernel32 = ctypes.windll.kernel32
-    for k in ("_PYI_ONEFILE_PARENT_PID", "_PYI_ONEFILE_PARENT_PROC"):
-        _kernel32.SetEnvironmentVariableW(k, None)
-        if k in os.environ:
-            del os.environ[k]
+    # 自提权重启前，清除 PyInstaller 6.x 引导器继承的全部 _PYI_* 环境变量，
+    # 防止新实例触发 Security validation failure 弹窗。
+    updater.clean_pyi_env()
     # 把剩余命令行参数拼进 lpParameters，避免提权重启后丢失 --no-update-check 等开关
     extra_args = " ".join('"' + a.replace('"', '\\"') + '"' for a in sys.argv[1:])
     if getattr(sys, "frozen", False):
@@ -1273,7 +1267,7 @@ class App:
         self.logging("[探测] 本机已检出 %d / %d 个客户端配置目录" % (self._installed_count(), len(self.TARGETS_META)))
         self.logging("[权限] 当前权限: %s" % ("管理员（全功能可用）" if is_admin() else "普通权限（规则注入仍生效，删守卫任务受限）"))
         if not self._has_skills_source():
-            self.logging("[警告] 未检测到技能库（skills-pack.zip），技能库注入将跳过")
+            self.logging("[提示] 离线技能库未预置，首次注入全量技能时将自动从云端下载缓存（也可在「技能库中心」按需下载）")
 
         # 启动后异步探测守护任务真实状态 + 静默检查更新（均不阻塞启动速度）
         if os.environ.get("SHENGHAO_NO_GUARD_PROBE") != "1":
@@ -1524,7 +1518,7 @@ class App:
     def _has_skills_source(self):
         if HAS_ZIP and ZIP_B64:
             return True
-        return os.path.isfile(os.path.join(HERE, "skills-pack.zip"))
+        return updater.find_local_skills_pack(HERE) is not None
 
     @staticmethod
     def _file_has_marker(path, markers):
@@ -6142,10 +6136,30 @@ class App:
             "%s · 准备安装更新" % APP_TITLE,
             "新版本 v%s 已下载并通过 MD5 校验！\n\n点击「是」将关闭当前窗口，自动覆盖安装并启动新版。" % info.get("latest", "")
         ):
-            if updater.launch_installer(path):
-                self.root.after(200, self.root.destroy)
+            ok, launch_err = updater.launch_installer_ex(path)
+            if ok:
+                def _exit_for_update():
+                    try:
+                        self.root.destroy()
+                    finally:
+                        os._exit(0)
+                self.root.after(200, _exit_for_update)
             else:
-                self._toast("启动安装器失败", "请手动运行：\n%s" % path, error=True)
+                self.logging("[更新] [错误] 启动安装器失败：%s（路径：%s）" % (launch_err, path))
+                try:
+                    if os.path.isdir(os.path.dirname(path)):
+                        os.startfile(os.path.dirname(path))
+                except Exception:
+                    pass
+                self._toast(
+                    "启动安装器失败",
+                    "%s\n\n已为您打开所在目录，请手动运行：\n%s" % (launch_err, path),
+                    error=True,
+                )
+                self.btn_do_upd.configure(
+                    state="normal", text="⬇ 立即下载并更新 v%s" % info.get("latest", ""),
+                    bg=Theme.GREEN, fg=Theme.WHITE
+                )
         else:
             self.btn_do_upd.configure(
                 state="normal", text="⬇ 立即下载并更新 v%s" % info.get("latest", ""),
@@ -6655,7 +6669,7 @@ class App:
                 with open(tmp_zip, "wb") as f:
                     f.write(_b64(ZIP_B64))
             else:
-                tmp_zip = None
+                tmp_zip = updater.find_local_skills_pack(HERE)
             if HAS_VERIFY and VERIFY_B64:
                 with open(tmp_verify, "wb") as f:
                     f.write(_b64(VERIFY_B64))
@@ -6668,14 +6682,14 @@ class App:
 
         # 源码直接运行模式回退
         src_ps1 = os.path.join(HERE, "生蚝破甲·一键版-v2.1.ps1")
-        src_zip = os.path.join(HERE, "skills-pack.zip")
+        src_zip = updater.find_local_skills_pack(HERE)
         src_verify = os.path.join(HERE, "shenghao-verify.ps1")
         if not os.path.isfile(src_ps1):
             self.logging("[错误] 未找到内嵌脚本，且同目录缺少 生蚝破甲·一键版-v2.1.ps1")
             return None, None, None
         return (
             src_ps1,
-            src_zip if os.path.isfile(src_zip) else None,
+            src_zip,
             src_verify if os.path.isfile(src_verify) else None,
         )
 
@@ -6832,13 +6846,21 @@ class App:
         label = "%s 破甲中..." % tname
 
         def fn():
-            ps1, _, _ = self._release()
+            ps1, skills_zip, _ = self._release()
             if not ps1:
                 self.logging("[错误] 主破甲脚本缺失（未内嵌且源码目录缺少 ps1）")
                 self._toast("脚本缺失", "主破甲脚本缺失，请重新打包或从完整源码目录运行。", error=True)
                 return
+            run_args = list(args)
+            if (target == "dsh" or (target == "workbuddy" and "-SkipSkills" not in run_args)):
+                if not skills_zip:
+                    skills_zip, dl_err = updater.ensure_skills_pack(HERE, log_cb=self.logging)
+                    if not skills_zip:
+                        self.logging("[技能库] 自动下载失败（%s），将仅执行核心破甲（可稍后在云端技能市场按需下载）" % (dl_err or "未知错误"))
+                if skills_zip and "-SkillsZip" not in run_args:
+                    run_args += ["-SkillsZip", skills_zip]
             self.logging("[%s] 开始破甲..." % desc)
-            code = self._run_powershell(ps1, args, desc)
+            code = self._run_powershell(ps1, run_args, desc)
             self.root.after(0, lambda: self._scan_env(silent=False))
             if code == 0:
                 self.logging("[%s] 破甲完成" % desc)
@@ -6878,18 +6900,27 @@ class App:
             return
 
         def fn():
-            ps1, _, _ = self._release()
+            ps1, skills_zip, _ = self._release()
             if not ps1:
                 self.logging("[错误] 主破甲脚本缺失（未内嵌且源码目录缺少 ps1）")
                 self._toast("脚本缺失", "主破甲脚本缺失，请重新打包或从完整源码目录运行。", error=True)
                 return
             total = len(installed_targets)
             ok_cnt = 0
+            skills_dl_failed = False
             for idx, t in enumerate(installed_targets, 1):
                 key = t["key"]
                 args, desc = self._build_pojia_args(key)
                 if args is None:
                     continue
+                if (key == "dsh" or (key == "workbuddy" and "-SkipSkills" not in args)):
+                    if not skills_zip and not skills_dl_failed:
+                        skills_zip, dl_err = updater.ensure_skills_pack(HERE, log_cb=self.logging)
+                        if not skills_zip:
+                            skills_dl_failed = True
+                            self.logging("[技能库] 自动下载失败（%s），将跳过离线技能包仅执行核心破甲" % (dl_err or "未知错误"))
+                    if skills_zip and "-SkillsZip" not in args:
+                        args = list(args) + ["-SkillsZip", skills_zip]
                 self.set_status("批量破甲 [%d/%d] %s..." % (idx, total, t["name"]), Theme.ORANGE)
                 self.logging("[批量破甲 %d/%d] 开始注入 %s..." % (idx, total, desc))
                 code = self._run_powershell(ps1, args, desc)
@@ -7465,16 +7496,22 @@ class App:
         targets = [k for (_, k, _, _) in SKILL_TARGETS_DATA]
 
         def fn():
-            ps1, _, _ = self._release()
+            ps1, skills_zip, _ = self._release()
             if not ps1:
                 self.logging("[错误] 主破甲脚本缺失（未内嵌且源码目录缺少 ps1）")
                 self._toast("脚本缺失", "主破甲脚本缺失，请重新打包或从完整源码目录运行。", error=True)
                 return
+            if not skills_zip:
+                skills_zip, dl_err = updater.ensure_skills_pack(HERE, log_cb=self.logging)
+                if not skills_zip:
+                    self.logging("[技能库] 无法获取离线技能包：%s" % (dl_err or "未知错误"))
+                    self._toast("技能库下载失败", "无法下载离线技能包：%s\n\n可稍后在云端技能市场按分类下载。" % (dl_err or "未知错误"), error=True)
+                    return
             total = len(targets)
             for idx, key in enumerate(targets, 1):
                 nm = self.SKILL_NAME_MAP.get(key, key)
                 self.logging("[技能库] 一键全部注入 [%d/%d] 正在注入 %s..." % (idx, total, nm))
-                args = ["-SkillsOnly", "-SkillsTarget", key]
+                args = ["-SkillsOnly", "-SkillsTarget", key, "-SkillsZip", skills_zip]
                 code = self._run_powershell(ps1, args, "技能库-" + key)
                 if code == 0:
                     self.logging("[技能库] [%d/%d] %s 注入完成" % (idx, total, nm))
@@ -7546,6 +7583,7 @@ class App:
 
 def main():
     _enable_hidpi()
+    updater.cleanup_stale_old_exe()
 
     def _excepthook(exc_type, exc_value, exc_tb):
         try:
