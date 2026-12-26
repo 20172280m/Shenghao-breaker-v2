@@ -27,7 +27,7 @@ UninstallDisplayIcon={app}\{#MyAppInstalledExe}
 ArchitecturesAllowed=x64compatible
 Compression=lzma2/max
 SolidCompression=yes
-PrivilegesRequired=lowest
+PrivilegesRequired=admin
 CloseApplications=force
 RestartApplications=no
 WizardStyle=modern
@@ -68,11 +68,16 @@ var
   ResultCode: Integer;
 begin
   Result := '';
+  // 用 taskkill 通配杀全部「生蚝破甲*.exe」进程，避免旧版本号进程名遗漏导致文件占用
   Exec(ExpandConstant('{cmd}'),
-    '/c taskkill /f /im "生蚝破甲.exe" /im "生蚝破甲-v2.3.0.exe" /im "生蚝破甲-v2.3.1.exe" /im "生蚝破甲-v2.5.0.exe" /im "生蚝破甲-v2.5.1.exe" /im "生蚝破甲-v2.5.2.exe" >nul 2>&1',
+    '/c taskkill /f /im "生蚝破甲*.exe" /im "生蚝破甲.exe" >nul 2>&1',
+    '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  // 兜底：等待一瞬让句柄释放
+  Exec(ExpandConstant('{cmd}'),
+    '/c ping -n 2 127.0.0.1 >nul',
     '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
 end;
 
 [UninstallRun]
-Filename: "{cmd}"; Parameters: "/c taskkill /f /im ""生蚝破甲.exe"" /im ""生蚝破甲-v2.3.0.exe"" /im ""生蚝破甲-v2.3.1.exe"" /im ""生蚝破甲-v2.5.0.exe"" /im ""生蚝破甲-v2.5.1.exe"" /im ""生蚝破甲-v2.5.2.exe"" >nul 2>&1"; \
+Filename: "{cmd}"; Parameters: "/c taskkill /f /im ""生蚝破甲*.exe"" /im ""生蚝破甲.exe"" >nul 2>&1"; \
     Flags: runhidden runascurrentuser waituntilterminated; RunOnceId: "KillPoJia"

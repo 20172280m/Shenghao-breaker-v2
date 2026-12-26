@@ -19,7 +19,7 @@ import urllib.parse
 import urllib.error
 
 
-APP_VERSION = "2.6.1"
+APP_VERSION = "2.6.2"
 APP_TITLE = "生蚝破甲"
 
 UPDATE_URL = "https://shenhaox.com/downloads/update.json"
@@ -40,9 +40,19 @@ _CHUNK_SIZE = 128 * 1024
 # 内置版本更新日志（离线可读，检查更新后与云端 update.json 的 changelog 自动合并）
 LOCAL_CHANGELOG = [
     {
-        "version": "2.6.1",
+        "version": "2.6.2",
         "date": "2026-12-26",
         "tag": "最新",
+        "title": "修复更新覆盖失败（MoveFile 拒绝访问）",
+        "changes": [
+            "修复点「更新」时安装器报「MoveFile 失败·错误代码 5·拒绝访问」：安装器改为管理员权限（PrivilegesRequired=admin），可强制结束提权启动的旧主程序后再覆盖。",
+            "PrepareToInstall 的 taskkill 改为通配杀「生蚝破甲*.exe」，避免旧版本号进程名遗漏导致文件占用。",
+        ],
+    },
+    {
+        "version": "2.6.1",
+        "date": "2026-12-26",
+        "tag": "历史",
         "title": "破甲量化页支持按客户端选具体模型评测",
         "changes": [
             "破甲量化页新增「评测模型」下拉：选完客户端后可再选该端具体模型档位（Codex 6.3/6.2/6.1/5.6/luna、Claude Opus/Sonnet/Haiku、DeepSeek、Gemini 等）跑真评。",
