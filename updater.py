@@ -19,7 +19,7 @@ import urllib.parse
 import urllib.error
 
 
-APP_VERSION = "2.6.0"
+APP_VERSION = "2.6.1"
 APP_TITLE = "生蚝破甲"
 
 UPDATE_URL = "https://shenhaox.com/downloads/update.json"
@@ -40,9 +40,20 @@ _CHUNK_SIZE = 128 * 1024
 # 内置版本更新日志（离线可读，检查更新后与云端 update.json 的 changelog 自动合并）
 LOCAL_CHANGELOG = [
     {
-        "version": "2.6.0",
+        "version": "2.6.1",
         "date": "2026-12-26",
         "tag": "最新",
+        "title": "破甲量化页支持按客户端选具体模型评测",
+        "changes": [
+            "破甲量化页新增「评测模型」下拉：选完客户端后可再选该端具体模型档位（Codex 6.3/6.2/6.1/5.6/luna、Claude Opus/Sonnet/Haiku、DeepSeek、Gemini 等）跑真评。",
+            "题库真评脚本 shenghao-qb-bench.ps1 新增 -Model 参数：Codex 走 -c model=<id>，其余端 -c <model> 透传，结构化结果回填 model 字段。",
+            "排行榜上传 tool 字段优先采用评测所选模型，按真实模型分榜统计。",
+        ],
+    },
+    {
+        "version": "2.6.0",
+        "date": "2026-12-26",
+        "tag": "历史",
         "title": "苹果极简浅色风现代桌面 UI 全新重构",
         "changes": [
             "升级为 PyWebView（Edge WebView2）现代桌面控制台，苹果极简浅色风格与 shenhaox.com 视觉统一（支持 --tk 回退经典界面）。",

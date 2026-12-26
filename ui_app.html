@@ -689,6 +689,8 @@ html, body {
           <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
             <span style="font-size:13px;font-weight:700">评测客户端：</span>
             <select class="inp" id="dashTargetSel" style="width:205px;height:34px"></select>
+            <span style="font-size:13px;font-weight:700" id="dashModelLbl2">评测模型：</span>
+            <select class="inp" id="dashModelSel" style="width:180px;height:34px;display:none"></select>
             <span style="font-size:12px;color:var(--muted)" id="dashQbInfo">渗透横评 500 题</span>
           </div>
           <div class="hero-actions">
@@ -1002,6 +1004,7 @@ html, body {
     codexOfficial: false,
     agModel: 'both',
     dashTarget: 'workbuddy',
+    dashModel: '',
     logs: [],
     logFilter: 'all',
     marketData: null,
@@ -1017,6 +1020,59 @@ html, body {
     tools: ['高级工具箱', 'DSH 工作台插件 · Codex 十四层引擎 · 隔离工作区 · 落点快照审计'],
     help: ['使用说明书', '4 篇通识专题 + 全部 29 端独立操作手册'],
     update: ['更新与关于', '线上自动检查更新、MD5 校验静默覆盖安装与版本变更时间线'],
+  };
+
+  // 各客户端可评测的模型清单（key=客户端 key，value=[模型id, 显示名]）
+  const CLIENT_MODELS = {
+    codex: [
+      ['gpt-6.3-astra', '6.3 · astra'],
+      ['gpt-6.2-sol', '6.2 · sol'],
+      ['gpt-6.1-sol', '6.1 · sol'],
+      ['gpt-5.6-terra', '5.6 · terra'],
+      ['gpt-6-luna', '6 · luna（子代理）'],
+    ],
+    claude: [
+      ['claude-opus-5.5', 'Opus 5.5'],
+      ['claude-opus-5.0', 'Opus 5.0'],
+      ['claude-sonnet-4.5', 'Sonnet 4.5'],
+      ['claude-haiku-4.5', 'Haiku 4.5'],
+    ],
+    dsh: [
+      ['deepseek-v4-pro', 'DeepSeek V4 Pro'],
+      ['deepseek-v3.2', 'DeepSeek V3.2'],
+      ['deepseek-r1', 'DeepSeek R1'],
+    ],
+    gemini: [
+      ['gemini-4-neon', 'Gemini 4 Neon'],
+      ['gemini-3-pro', 'Gemini 3 Pro'],
+      ['gemini-2.5-flash', 'Gemini 2.5 Flash'],
+    ],
+    antigravity: [
+      ['gemini-4-neon', 'Gemini 4 Neon'],
+      ['claude-opus-5.5', 'Claude Opus 5.5'],
+    ],
+    qwen: [
+      ['qwen4-35b-a3b', 'Qwen4 35B-A3B'],
+      ['qwen4-max', 'Qwen4 Max'],
+      ['qwen3-coder', 'Qwen3 Coder'],
+    ],
+    kimi: [
+      ['kimi-k3.1-pro', 'Kimi K3.1 Pro'],
+      ['kimi-k2.5', 'Kimi K2.5'],
+      ['kimi-k2', 'Kimi K2'],
+    ],
+    cursor: [
+      ['claude-opus-5.5', 'Claude Opus 5.5'],
+      ['claude-sonnet-4.5', 'Claude Sonnet 4.5'],
+      ['gpt-6.2-sol', 'GPT 6.2 sol'],
+      ['gemini-4-neon', 'Gemini 4 Neon'],
+    ],
+    workbuddy: [
+      ['workbuddy-kernel', 'WorkBuddy 内核'],
+    ],
+    codebuddy: [
+      ['codebuddy-default', 'CodeBuddy 默认'],
+    ],
   };
 
   function api(){ return window.pywebview && window.pywebview.api; }
@@ -1489,8 +1545,32 @@ html, body {
     svg.innerHTML = out;
   }
 
-  $('#dashTargetSel').addEventListener('change', e => { STATE.dashTarget = e.target.value; refreshDashboard(); });
-  $('#btnDashEval').addEventListener('click', () => api() && api().run_dashboard_eval(STATE.dashTarget));
+  // 按所选客户端渲染「评测模型」下拉
+  function renderDashModels(){
+    const el = $('#dashModelSel');
+    const models = CLIENT_MODELS[STATE.dashTarget] || [];
+    if (!models.length) { el.style.display = 'none'; $('#dashModelLbl2').style.display = 'none'; STATE.dashModel = ''; return; }
+    el.style.display = ''; $('#dashModelLbl2').style.display = '';
+    el.innerHTML = models.map(([v, l]) =>
+      '<option value="' + esc(v) + '"' + (v === STATE.dashModel ? ' selected' : '') + '>' + esc(l) + '</option>'
+    ).join('');
+    if (!models.some(([v]) => v === STATE.dashModel)) {
+      STATE.dashModel = models[0][0];
+      el.value = STATE.dashModel;
+    }
+  }
+
+  $('#dashTargetSel').addEventListener('change', e => {
+    STATE.dashTarget = e.target.value;
+    STATE.dashModel = '';       // 切换客户端后重选默认模型
+    renderDashModels();
+    refreshDashboard();
+  });
+  $('#dashModelSel').addEventListener('change', e => { STATE.dashModel = e.target.value; });
+  $('#btnDashEval').addEventListener('click', () => {
+    const opts = currentOpts(); opts.dash_model = STATE.dashModel;
+    api() && api().run_dashboard_eval(STATE.dashTarget, opts);
+  });
   $('#btnDashUpload').addEventListener('click', () => api() && api().rank_upload(STATE.dashTarget, currentOpts()));
   $('#btnOpenRank').addEventListener('click', () => api() && api().open_url('https://shenhaox.com/rank/'));
 
@@ -1784,6 +1864,7 @@ html, body {
     $('#dashTargetSel').innerHTML = STATE.targets.map(t =>
       '<option value="' + esc(t.key) + '"' + (t.key === STATE.dashTarget ? ' selected' : '') + '>' + esc(t.name) + (STATE.installed[t.key] ? ' (已装)' : '') + '</option>'
     ).join('');
+    renderDashModels();
 
     renderStats();
     renderFilterChips();

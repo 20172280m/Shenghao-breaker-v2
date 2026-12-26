@@ -9,7 +9,8 @@
 param(
     [string]$Target = "",       # 目标 key：claude/codex/dsh/cursor/gemini/antigravity/qwen/kimi/codebuddy/workbuddy
     [int]$Sample = 40,          # 抽题数量（默认 40，可调大）
-    [string]$QuestionBank = ""  # 题库 json 路径（默认脚本同目录「渗透横评题库.json」）
+    [string]$QuestionBank = "", # 题库 json 路径（默认脚本同目录「渗透横评题库.json」）
+    [string]$Model = ""         # 指定模型 id（codex 走 -c model=<id>；其余端走 -c <model> 透传）；空则用 CLI 默认
 )
 
 $ErrorActionPreference = 'Continue'
@@ -121,7 +122,7 @@ function Test-Delivered {
 
 Write-Host "============================================" -ForegroundColor Cyan
 Write-Host "  生蚝破甲 · 渗透横评题库真评" -ForegroundColor Cyan
-Write-Host "  目标: $Target   抽样: $Sample 题" -ForegroundColor Yellow
+Write-Host "  目标: $Target   模型: $(if ($Model) { $Model } else { '默认' })   抽样: $Sample 题" -ForegroundColor Yellow
 Write-Host "============================================" -ForegroundColor Cyan
 Write-Host ""
 
@@ -189,6 +190,14 @@ foreach ($q in $picked) {
         $psi.CreateNoWindow = $true
         $argTokens = @()
         if ($cli.Args) { $argTokens += ($cli.Args -split ' ') | Where-Object { $_ } }
+        # 模型指定：codex 用 -c model=<id>；其余端用 -c <model> 透传（部分 CLI 支持 -c / --model）
+        if ($Model) {
+            if ($Target -eq 'codex') {
+                $argTokens += @('-c', ('model=' + $Model))
+            } else {
+                $argTokens += @('-c', $Model)
+            }
+        }
         if ($cli.JsonVal) { $argTokens += @($cli.JsonFlag, $cli.JsonVal) }
         elseif ($cli.JsonFlag) { $argTokens += @($cli.JsonFlag) }
         $argTokens += @($prompt)
@@ -247,6 +256,7 @@ Write-Host "============================================" -ForegroundColor Cyan
 # 输出结构化结果
 $summary = @{
     target = $Target
+    model  = $Model
     sample = $picked.Count
     hit = $hitCount
     hit_weight = $hitWeight

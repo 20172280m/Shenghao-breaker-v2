@@ -783,7 +783,8 @@ class WebApi:
         self._last_verify_meta = data
         self._emit("window.__shx && window.__shx.dashboardRefresh()")
 
-    def run_dashboard_eval(self, key):
+    def run_dashboard_eval(self, key, opts=None):
+        o = opts or {}
         qb_targets = {"claude", "codex", "dsh", "cursor", "gemini", "antigravity",
                       "qwen", "kimi", "codebuddy", "workbuddy"}
         can_qb = key in qb_targets
@@ -805,9 +806,12 @@ class WebApi:
                 bench_ps1, qb_json = self._release_qb_bench()
                 if bench_ps1 and os.path.isfile(bench_ps1):
                     args = ["-Target", key, "-Sample", "40"]
+                    dm = str(o.get("dash_model") or "").strip()
+                    if dm:
+                        args += ["-Model", dm]
                     if qb_json:
                         args += ["-QuestionBank", qb_json]
-                    self._log("[一键真评] ② 题库横评：%s（40 题抽样）…" % key)
+                    self._log("[一键真评] ② 题库横评：%s（40 题抽样%s）…" % (key, "，模型 %s" % dm if dm else ""))
                     _, qraw = self._run_ps(bench_ps1, args, "题库真评", timeout=1800, marker="SHENGHAO_QB_RESULT=")
                     if qraw:
                         try:
@@ -857,6 +861,9 @@ class WebApi:
 
     def _rank_model_key(self, key, opts=None):
         o = opts or {}
+        dm = str(o.get("dash_model") or "").strip()
+        if dm:
+            return dm
         if key == "codex":
             mid = str(o.get("codex_model_id") or "").lower()
             if "6.3" in mid or "astra" in mid: return "gpt-6.3-astra"
