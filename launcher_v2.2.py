@@ -79,6 +79,11 @@ try:
     except ImportError:
         LEXICON_JSON = None
         HAS_LEXICON = False
+    try:
+        from _embedded import UI_HTML_B64, HAS_UI_HTML
+    except ImportError:
+        UI_HTML_B64 = None
+        HAS_UI_HTML = False
 except ImportError:
     PS1_B64 = None
     ZIP_B64 = None
@@ -104,6 +109,8 @@ except ImportError:
     HAS_QB_BENCH = False
     LEXICON_JSON = None
     HAS_LEXICON = False
+    UI_HTML_B64 = None
+    HAS_UI_HTML = False
 
 import tkinter as tk
 from tkinter import ttk, messagebox
@@ -7265,7 +7272,7 @@ class App:
         if key == "cursor":
             return "claude-opus-5.5"
         if key == "workbuddy":
-            return "gpt-6.3-astra"
+            return "workbuddy-kernel"
         # 其余目标默认归到综合/通用模型
         return "gpt-6.3-astra"
 
@@ -7568,15 +7575,30 @@ def main():
         )
         root0.destroy()
 
-    root = tk.Tk()
-    app = App(root)
-
     # 深链唤起：shenhao-pojia://upload → 启动后直接切到破甲量化页
     _deep = ""
     for _a in sys.argv[1:]:
         if "shenhao-pojia://" in _a:
             _deep = _a
             break
+
+    # 默认启用现代 PyWebView (Edge WebView2) 苹果极简浅色 UI；传 --tk 可强制回退经典 Tkinter 界面
+    use_tk = (
+        os.environ.get("SHENGHAO_UI") == "tk"
+        or "--tk" in sys.argv[1:]
+    )
+    if not use_tk:
+        try:
+            import ui_bridge
+            ui_bridge.run_webview_app(deep_link=_deep)
+            return
+        except Exception:
+            # 缺少 WebView2 运行时或依赖异常时无缝回退 Tkinter UI
+            pass
+
+    root = tk.Tk()
+    app = App(root)
+
     if _deep:
         def _open_deep():
             try:

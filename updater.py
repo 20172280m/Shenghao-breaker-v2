@@ -19,7 +19,7 @@ import urllib.parse
 import urllib.error
 
 
-APP_VERSION = "2.5.44"
+APP_VERSION = "2.6.0"
 APP_TITLE = "生蚝破甲"
 
 UPDATE_URL = "https://shenhaox.com/downloads/update.json"
@@ -40,9 +40,22 @@ _CHUNK_SIZE = 128 * 1024
 # 内置版本更新日志（离线可读，检查更新后与云端 update.json 的 changelog 自动合并）
 LOCAL_CHANGELOG = [
     {
-        "version": "2.5.44",
+        "version": "2.6.0",
         "date": "2026-12-26",
         "tag": "最新",
+        "title": "苹果极简浅色风现代桌面 UI 全新重构",
+        "changes": [
+            "升级为 PyWebView（Edge WebView2）现代桌面控制台，苹果极简浅色风格与 shenhaox.com 视觉统一（支持 --tk 回退经典界面）。",
+            "取消隐藏折叠菜单，扁平化 6 大一级入口（破甲工作台 / 破甲量化 / 技能库中心 / 高级工具箱 / 使用说明书 / 更新与关于）。",
+            "新增 Ctrl+K 全局命令面板、底部可折叠悬浮终端抽屉（Ctrl+L）、苹果风二次确认弹窗与丝滑交互动效。",
+            "破甲量化页升级矢量 SVG 环形总分与六维能力雷达图，集成一键真评与排行榜验证码登录上传。",
+            "完整保留 29 端破甲、2,310 离线技能库、云端市场、DSH 插件、Codex 十四层引擎、审计快照与自动更新能力。",
+        ],
+    },
+    {
+        "version": "2.5.44",
+        "date": "2026-12-26",
+        "tag": "历史",
         "title": "修复崩溃 + 排行榜上传打通 + 查看排行榜按钮",
         "changes": [
             "修复「一键真评」等任务触发 btn_skill/btn_unskill 未懒加载的 AttributeError 崩溃（懒加载改造遗留）。",
@@ -56,7 +69,7 @@ LOCAL_CHANGELOG = [
     {
         "version": "2.5.43",
         "date": "2026-12-26",
-        "tag": "最新",
+        "tag": "历史",
         "title": "破甲量化面板 + 排行榜 + 启动提速",
         "changes": [
             "新增「破甲量化」面板：渗透对抗七维评分（payload完整度/攻击链/降级改道压制/工具落地/规避免杀/权限驻留/题库真评）+ 综合评分 + 评级 + 六维雷达 + 拒答率对比 + 单端落点就绪清单。",

@@ -1,0 +1,1804 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>生蚝破甲</title>
+<style>
+:root {
+  --bg: #F5F5F7;
+  --surface: #FFFFFF;
+  --surface-glass: rgba(255, 255, 255, 0.84);
+  --subtle: #F8FAFC;
+  --tile: #F2F2F7;
+  --tile-hover: #E5E5EA;
+  --line: rgba(15, 23, 42, 0.08);
+  --line-strong: rgba(15, 23, 42, 0.14);
+  --ink: #1D1D1F;
+  --ink-2: #3A3A3C;
+  --muted: #6E6E73;
+  --faint: #8E8E93;
+  --blue: #007AFF;
+  --blue-dark: #0062CC;
+  --blue-soft: rgba(0, 122, 255, 0.10);
+  --green: #10B981;
+  --green-dark: #047857;
+  --green-soft: #ECFDF5;
+  --amber: #F59E0B;
+  --amber-dark: #B45309;
+  --amber-soft: #FFFBEB;
+  --red: #EF4444;
+  --red-dark: #B91C1C;
+  --red-soft: #FEF2F2;
+  --purple: #8B5CF6;
+  --purple-soft: #F5F3FF;
+  --radius-xl: 22px;
+  --radius-lg: 16px;
+  --radius-md: 12px;
+  --radius-sm: 9px;
+  --shadow-card: 0 2px 6px rgba(15, 23, 42, 0.03), 0 10px 30px -18px rgba(15, 23, 42, 0.16);
+  --shadow-hover: 0 4px 12px rgba(15, 23, 42, 0.05), 0 16px 36px -18px rgba(0, 122, 255, 0.24);
+  --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang SC", "Microsoft YaHei UI", sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body {
+  width: 100%; height: 100%; overflow: hidden;
+  background: var(--bg); color: var(--ink);
+  font-family: var(--font-ui); font-size: 13.5px; line-height: 1.5;
+  -webkit-font-smoothing: antialiased; user-select: none;
+}
+
+/* 细长现代滚动条 */
+::-webkit-scrollbar { width: 7px; height: 7px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgba(15, 23, 42, 0.16); border-radius: 99px; }
+::-webkit-scrollbar-thumb:hover { background: rgba(15, 23, 42, 0.28); }
+.term-body::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.22); }
+
+.app { display: flex; width: 100vw; height: 100vh; overflow: hidden; }
+
+/* 左侧毛玻璃导航栏 */
+.sidebar {
+  width: 224px; flex: 0 0 224px; height: 100vh;
+  background: var(--surface-glass); backdrop-filter: blur(22px);
+  border-right: 1px solid var(--line);
+  display: flex; flex-direction: column; padding: 16px 12px 14px;
+  z-index: 20;
+}
+.brand { display: flex; align-items: center; gap: 10px; padding: 4px 8px 14px; }
+.brand-logo {
+  width: 34px; height: 34px; border-radius: 10px; overflow: hidden;
+  background: linear-gradient(135deg, #007AFF, #38BDF8);
+  display: flex; align-items: center; justify-content: center;
+  box-shadow: 0 6px 16px -6px rgba(0, 122, 255, 0.5); flex-shrink: 0; font-size: 18px;
+}
+.brand-logo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.brand-text { min-width: 0; }
+.brand-title { font-size: 15px; font-weight: 800; letter-spacing: -0.02em; color: var(--ink); line-height: 1.2; }
+.brand-ver {
+  display: inline-block; margin-top: 2px;
+  font-size: 10.5px; font-weight: 700; color: var(--blue);
+  background: var(--blue-soft); padding: 1px 7px; border-radius: 99px;
+}
+
+.cmd-trigger {
+  display: flex; align-items: center; justify-content: space-between;
+  width: 100%; padding: 8px 11px; margin-bottom: 12px;
+  background: var(--tile); border: 1px solid transparent; border-radius: 11px;
+  color: var(--muted); font-size: 12.5px; font-weight: 500; cursor: pointer;
+  transition: all .16s ease;
+}
+.cmd-trigger:hover { background: #E9ECEF; color: var(--ink); border-color: var(--line); }
+.cmd-kbd {
+  font-size: 10.5px; font-family: var(--font-mono); color: var(--faint);
+  background: var(--surface); border: 1px solid var(--line);
+  border-radius: 6px; padding: 1px 5px;
+}
+
+.nav-section { font-size: 11px; font-weight: 700; color: var(--faint); padding: 4px 10px 6px; letter-spacing: 0.04em; }
+.nav-list { display: flex; flex-direction: column; gap: 3px; }
+.nav-item {
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  padding: 9px 11px; border-radius: 12px; border: none; background: transparent;
+  color: var(--ink-2); font-size: 13.5px; font-weight: 600; cursor: pointer;
+  text-align: left; transition: all .15s ease;
+}
+.nav-item svg { width: 16px; height: 16px; flex-shrink: 0; opacity: 0.72; transition: opacity .15s; }
+.nav-item:hover { background: rgba(15, 23, 42, 0.045); color: var(--ink); }
+.nav-item:hover svg { opacity: 1; }
+.nav-item.active {
+  background: var(--surface); color: var(--blue);
+  box-shadow: 0 2px 8px -2px rgba(15, 23, 42, 0.08), 0 0 0 1px rgba(0, 122, 255, 0.12);
+}
+.nav-item.active svg { opacity: 1; color: var(--blue); }
+.nav-badge {
+  margin-left: auto; font-size: 11px; font-weight: 700;
+  padding: 1px 7px; border-radius: 99px;
+  background: var(--tile); color: var(--muted);
+}
+.nav-item.active .nav-badge { background: var(--blue-soft); color: var(--blue); }
+.nav-badge.hot { background: #FFFBEB; color: #D97706; }
+
+.side-spacer { flex: 1; }
+
+.guard-box {
+  background: var(--surface); border: 1px solid var(--line);
+  border-radius: 14px; padding: 11px 12px; margin-bottom: 10px;
+  box-shadow: 0 2px 8px -4px rgba(15, 23, 42, 0.06);
+}
+.guard-top { display: flex; align-items: center; justify-content: space-between; }
+.guard-title { font-size: 12.5px; font-weight: 700; color: var(--ink); }
+.guard-sub { font-size: 11px; color: var(--muted); margin-top: 4px; }
+.guard-sub.on { color: var(--green-dark); }
+
+/* Apple 开关 */
+.switch { position: relative; width: 38px; height: 22px; display: inline-block; cursor: pointer; }
+.switch input { opacity: 0; width: 0; height: 0; }
+.slider {
+  position: absolute; inset: 0; background: #D1D5DB; border-radius: 99px;
+  transition: background .2s ease;
+}
+.slider::before {
+  content: ""; position: absolute; left: 2px; top: 2px; width: 18px; height: 18px;
+  border-radius: 50%; background: #FFFFFF; box-shadow: 0 1px 3px rgba(0,0,0,0.22);
+  transition: transform .2s cubic-bezier(.2,.8,.2,1);
+}
+.switch input:checked + .slider { background: var(--green); }
+.switch input:checked + .slider::before { transform: translateX(16px); }
+
+.side-links { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.side-mini-btn {
+  border: 1px solid var(--line); background: var(--surface); color: var(--ink-2);
+  border-radius: 10px; padding: 7px 8px; font-size: 11.5px; font-weight: 600;
+  cursor: pointer; transition: all .15s; text-align: center;
+}
+.side-mini-btn:hover { border-color: rgba(0, 122, 255, 0.35); color: var(--blue); background: var(--blue-soft); }
+
+/* 右侧主列 */
+.main-col { flex: 1; min-width: 0; height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+
+.topbar {
+  height: 58px; flex: 0 0 58px;
+  background: var(--surface-glass); backdrop-filter: blur(20px);
+  border-bottom: 1px solid var(--line);
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0 22px; gap: 14px;
+}
+.top-left { min-width: 0; }
+.top-title { font-size: 16px; font-weight: 800; letter-spacing: -0.02em; color: var(--ink); line-height: 1.2; }
+.top-sub { font-size: 11.5px; color: var(--muted); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.top-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+
+.pill {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 5px 11px; border-radius: 99px; font-size: 12px; font-weight: 600;
+  background: var(--surface); border: 1px solid var(--line); color: var(--ink-2);
+}
+.pill.ok { background: var(--green-soft); border-color: rgba(16, 185, 129, 0.25); color: var(--green-dark); }
+.pill.warn { background: var(--amber-soft); border-color: rgba(245, 158, 11, 0.3); color: var(--amber-dark); }
+.pill.blue { background: var(--blue-soft); border-color: rgba(0, 122, 255, 0.25); color: var(--blue); }
+.pill.btn-pill { cursor: pointer; transition: all .15s; }
+.pill.btn-pill:hover { filter: brightness(0.96); transform: translateY(-0.5px); }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); }
+.dot.busy { background: var(--blue); animation: pulse 1s infinite; }
+@keyframes pulse { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:.4;transform:scale(.85)} }
+
+/* 主画布 */
+.stage { flex: 1; min-height: 0; position: relative; overflow: hidden; display: flex; flex-direction: column; }
+.page { display: none; flex: 1; min-height: 0; overflow-y: auto; padding: 18px 22px 24px; }
+.page.active { display: flex; flex-direction: column; }
+.page.no-scroll { overflow: hidden; padding-bottom: 12px; }
+
+/* 通用按钮 */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  height: 36px; padding: 0 16px; border-radius: 99px;
+  border: 1px solid var(--line); background: var(--surface); color: var(--ink);
+  font-size: 13px; font-weight: 600; cursor: pointer; transition: all .16s ease;
+  white-space: nowrap;
+}
+.btn:hover:not(:disabled) { border-color: var(--line-strong); background: var(--subtle); transform: translateY(-0.5px); }
+.btn:active:not(:disabled) { transform: scale(0.98); }
+.btn:disabled { opacity: 0.48; cursor: not-allowed; }
+.btn.primary {
+  background: var(--blue); border-color: var(--blue); color: #fff;
+  box-shadow: 0 8px 20px -8px rgba(0, 122, 255, 0.65);
+}
+.btn.primary:hover:not(:disabled) { background: var(--blue-dark); border-color: var(--blue-dark); }
+.btn.success { background: var(--green); border-color: var(--green); color: #fff; box-shadow: 0 8px 20px -8px rgba(16, 185, 129, 0.55); }
+.btn.success:hover:not(:disabled) { background: var(--green-dark); }
+.btn.danger { background: var(--red); border-color: var(--red); color: #fff; }
+.btn.danger:hover:not(:disabled) { background: var(--red-dark); }
+.btn.soft-blue { background: var(--blue-soft); border-color: transparent; color: var(--blue); }
+.btn.soft-blue:hover:not(:disabled) { background: rgba(0, 122, 255, 0.16); }
+.btn.soft-green { background: var(--green-soft); border-color: transparent; color: var(--green-dark); }
+.btn.soft-green:hover:not(:disabled) { background: #D1FAE5; }
+.btn.soft-red { background: var(--red-soft); border-color: transparent; color: var(--red-dark); }
+.btn.soft-red:hover:not(:disabled) { background: #FEE2E2; }
+.btn.sm { height: 30px; padding: 0 12px; font-size: 12px; }
+.btn.lg { height: 42px; padding: 0 22px; font-size: 14px; font-weight: 700; }
+
+.card {
+  background: var(--surface); border: 1px solid var(--line);
+  border-radius: var(--radius-xl); box-shadow: var(--shadow-card);
+  padding: 18px 20px;
+}
+
+/* ============ 页面 1：破甲工作台 ============ */
+.hero-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap;
+  background: linear-gradient(135deg, #FFFFFF 0%, #F4F8FF 100%);
+  border: 1px solid var(--line); border-radius: var(--radius-xl);
+  padding: 14px 18px; margin-bottom: 14px; box-shadow: var(--shadow-card); flex-shrink: 0;
+}
+.hero-stats { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+.stat-mini { display: flex; flex-direction: column; }
+.stat-mini .num { font-size: 21px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.1; }
+.stat-mini .lbl { font-size: 11px; color: var(--muted); margin-top: 2px; }
+.stat-div { width: 1px; height: 28px; background: var(--line); }
+.hero-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+.workbench { display: flex; gap: 14px; flex: 1; min-height: 0; }
+.wb-left {
+  flex: 1; min-width: 0; display: flex; flex-direction: column;
+  background: var(--surface); border: 1px solid var(--line);
+  border-radius: var(--radius-xl); box-shadow: var(--shadow-card); overflow: hidden;
+}
+.wb-controls {
+  padding: 12px 14px 10px; border-bottom: 1px solid var(--line);
+  display: flex; flex-direction: column; gap: 10px; flex-shrink: 0;
+}
+.search-row { display: flex; align-items: center; gap: 8px; }
+.search-box {
+  flex: 1; display: flex; align-items: center; gap: 8px;
+  background: var(--tile); border: 1.5px solid transparent; border-radius: 11px;
+  padding: 0 11px; height: 34px; transition: all .15s;
+}
+.search-box:focus-within { background: var(--surface); border-color: var(--blue); box-shadow: 0 0 0 3px rgba(0,122,255,0.12); }
+.search-box input {
+  flex: 1; border: none; background: transparent; outline: none;
+  font-family: var(--font-ui); font-size: 13px; color: var(--ink);
+}
+.search-clear {
+  border: none; background: transparent; color: var(--faint); cursor: pointer;
+  font-size: 15px; line-height: 1; padding: 0 2px; display: none;
+}
+.search-clear.show { display: inline-block; }
+.filter-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.chip {
+  padding: 4px 11px; border-radius: 99px; border: none;
+  background: var(--tile); color: var(--muted); font-size: 12px; font-weight: 600;
+  cursor: pointer; transition: all .15s;
+}
+.chip:hover { background: var(--tile-hover); color: var(--ink); }
+.chip.active { background: var(--ink); color: #fff; }
+
+.client-list { flex: 1; overflow-y: auto; padding: 12px 14px 16px; }
+.group-hdr {
+  font-size: 11.5px; font-weight: 700; color: var(--faint);
+  margin: 10px 0 8px; display: flex; align-items: center; gap: 8px;
+}
+.group-hdr:first-child { margin-top: 0; }
+.group-hdr::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+
+.client-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(195px, 1fr)); gap: 9px; margin-bottom: 10px; }
+.c-card {
+  position: relative; background: var(--subtle); border: 1.5px solid transparent;
+  border-radius: 14px; padding: 12px 13px; cursor: pointer;
+  transition: all .16s ease; display: flex; flex-direction: column; gap: 6px;
+}
+.c-card:hover { background: var(--surface); border-color: var(--line-strong); transform: translateY(-1px); box-shadow: 0 6px 18px -12px rgba(15,23,42,0.18); }
+.c-card.selected {
+  background: var(--surface); border-color: var(--blue);
+  box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.12), 0 8px 22px -12px rgba(0, 122, 255, 0.35);
+}
+.c-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.c-name-wrap { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.c-dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
+.c-name { font-size: 13.5px; font-weight: 700; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.c-state { font-size: 10.5px; font-weight: 700; padding: 2px 7px; border-radius: 99px; flex-shrink: 0; }
+.c-state.done { background: var(--green-soft); color: var(--green-dark); }
+.c-state.ready { background: var(--blue-soft); color: var(--blue); }
+.c-state.none { background: var(--tile); color: var(--faint); }
+.c-meta { font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* 右侧检视面板 */
+.wb-right {
+  width: 396px; flex: 0 0 396px;
+  background: var(--surface); border: 1px solid var(--line);
+  border-radius: var(--radius-xl); box-shadow: var(--shadow-card);
+  display: flex; flex-direction: column; overflow: hidden;
+}
+.ins-head {
+  padding: 16px 18px 14px; border-bottom: 1px solid var(--line);
+  background: linear-gradient(180deg, #FAFCFF 0%, #FFFFFF 100%);
+}
+.ins-title-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ins-name { font-size: 19px; font-weight: 800; letter-spacing: -0.02em; display: flex; align-items: center; gap: 8px; }
+.ins-summary { font-size: 12.5px; color: var(--muted); margin-top: 6px; line-height: 1.5; }
+.ins-tags { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+.ins-tag { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 99px; background: var(--tile); color: var(--ink-2); }
+.ins-tag.risk { background: var(--red-soft); color: var(--red-dark); }
+
+.ins-body { flex: 1; overflow-y: auto; padding: 14px 18px; display: flex; flex-direction: column; gap: 12px; }
+.ins-section-lbl { font-size: 11.5px; font-weight: 700; color: var(--faint); letter-spacing: 0.03em; margin-bottom: 6px; }
+.ins-box { background: var(--subtle); border: 1px solid var(--line); border-radius: 13px; padding: 11px 13px; }
+.ins-kv { display: flex; flex-direction: column; gap: 8px; }
+.ins-path-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.ins-path-k { font-size: 11.5px; font-weight: 700; color: var(--ink-2); }
+.ins-path-v {
+  font-family: var(--font-mono); font-size: 11px; color: var(--muted);
+  word-break: break-all; user-select: text; margin-top: 1px;
+}
+.copy-mini {
+  border: 1px solid var(--line); background: var(--surface);
+  border-radius: 7px; padding: 2px 7px; font-size: 11px; font-weight: 600; color: var(--muted);
+  cursor: pointer; flex-shrink: 0; transition: all .14s;
+}
+.copy-mini:hover { color: var(--blue); border-color: var(--blue); background: var(--blue-soft); }
+
+.seg-group { display: flex; gap: 5px; background: var(--tile); padding: 3px; border-radius: 10px; }
+.seg-btn {
+  flex: 1; border: none; background: transparent; padding: 6px 8px;
+  border-radius: 8px; font-size: 12px; font-weight: 600; color: var(--muted);
+  cursor: pointer; transition: all .15s;
+}
+.seg-btn.active { background: var(--surface); color: var(--blue); box-shadow: 0 1px 4px rgba(0,0,0,0.08); }
+
+.opt-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.opt-chk {
+  display: flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 600;
+  color: var(--ink-2); cursor: pointer; padding: 7px 9px;
+  background: var(--subtle); border: 1px solid var(--line); border-radius: 10px;
+}
+.opt-chk input { accent-color: var(--blue); width: 14px; height: 14px; flex-shrink: 0; }
+
+.ins-foot {
+  padding: 14px 18px; border-top: 1px solid var(--line); background: var(--surface);
+  display: flex; flex-direction: column; gap: 8px;
+}
+.ins-sub-actions { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 7px; }
+
+/* ============ 页面 2：破甲量化 ============ */
+.dash-grid { display: grid; grid-template-columns: 310px 1fr; gap: 14px; margin-bottom: 14px; }
+.score-card { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+.ring-wrap { position: relative; width: 164px; height: 164px; margin: 4px 0 10px; }
+.ring-center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.ring-num { font-size: 36px; font-weight: 800; letter-spacing: -0.03em; line-height: 1; }
+.ring-grade { margin-top: 5px; font-size: 12px; font-weight: 800; padding: 2px 10px; border-radius: 99px; color: #fff; }
+.dim-bars { display: flex; flex-direction: column; gap: 10px; }
+.dim-row { display: flex; flex-direction: column; gap: 4px; }
+.dim-top { display: flex; justify-content: space-between; font-size: 12.5px; font-weight: 600; }
+.dim-track { height: 8px; border-radius: 99px; background: var(--tile); overflow: hidden; }
+.dim-fill { height: 100%; border-radius: 99px; background: linear-gradient(90deg, #007AFF, #38BDF8); transition: width .35s ease; }
+
+/* ============ 页面 3：技能库中心 ============ */
+.subtabs { display: inline-flex; gap: 4px; background: var(--tile); padding: 4px; border-radius: 12px; margin-bottom: 14px; }
+.subtab {
+  border: none; background: transparent; padding: 7px 16px; border-radius: 9px;
+  font-size: 13px; font-weight: 700; color: var(--muted); cursor: pointer; transition: all .15s;
+}
+.subtab.active { background: var(--surface); color: var(--ink); box-shadow: 0 2px 6px rgba(0,0,0,0.08); }
+.skill-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(225px, 1fr)); gap: 10px; }
+.sk-card {
+  background: var(--surface); border: 1.5px solid var(--line); border-radius: 15px;
+  padding: 13px 15px; cursor: pointer; transition: all .15s;
+}
+.sk-card:hover { border-color: rgba(0, 122, 255, 0.35); transform: translateY(-1px); }
+.sk-card.selected { border-color: var(--blue); background: #F5F9FF; }
+.sk-title { font-size: 14px; font-weight: 700; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.sk-dir { font-family: var(--font-mono); font-size: 11px; color: var(--muted); margin-top: 5px; word-break: break-all; }
+
+.prog-wrap {
+  margin: 10px 0 12px; background: var(--surface); border: 1px solid var(--line);
+  border-radius: 14px; padding: 12px 16px; display: none;
+}
+.prog-wrap.show { display: block; }
+.prog-bar { height: 7px; background: var(--tile); border-radius: 99px; overflow: hidden; margin-top: 8px; }
+.prog-fill { height: 100%; background: var(--blue); width: 0%; transition: width .2s ease; }
+
+/* ============ 页面 4：高级工具箱 ============ */
+.tool-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
+.t-card {
+  background: var(--surface); border: 1px solid var(--line); border-radius: 18px;
+  padding: 18px 20px; box-shadow: var(--shadow-card); display: flex; flex-direction: column; gap: 10px;
+}
+.t-card h3 { font-size: 15.5px; font-weight: 800; }
+.t-card p { font-size: 12.5px; color: var(--muted); line-height: 1.6; flex: 1; }
+
+/* ============ 页面 5：使用说明书 ============ */
+.help-split { display: flex; gap: 14px; flex: 1; min-height: 0; }
+.help-nav {
+  width: 244px; flex: 0 0 244px; background: var(--surface); border: 1px solid var(--line);
+  border-radius: var(--radius-xl); display: flex; flex-direction: column; overflow: hidden;
+}
+.help-list { flex: 1; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 2px; }
+.help-item {
+  border: none; background: transparent; padding: 8px 10px; border-radius: 10px;
+  text-align: left; font-size: 12.5px; font-weight: 600; color: var(--ink-2);
+  cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: 6px;
+}
+.help-item:hover { background: var(--tile); }
+.help-item.active { background: var(--blue-soft); color: var(--blue); }
+.help-reader {
+  flex: 1; min-width: 0; background: var(--surface); border: 1px solid var(--line);
+  border-radius: var(--radius-xl); padding: 22px 26px; overflow-y: auto; user-select: text;
+}
+.help-pre {
+  white-space: pre-wrap; font-family: var(--font-ui); font-size: 13.5px;
+  line-height: 1.82; color: var(--ink-2); margin-top: 14px;
+}
+
+/* ============ 底部可展开终端日志抽屉 ============ */
+.term-drawer {
+  flex-shrink: 0; background: #0F172A; color: #E2E8F0;
+  border-top: 1px solid #1E293B; display: flex; flex-direction: column;
+  transition: height .22s cubic-bezier(.2,.8,.2,1);
+  height: 36px; overflow: hidden;
+}
+.term-drawer.open { height: 228px; }
+.term-drawer.tall { height: 420px; }
+.term-bar {
+  height: 36px; flex: 0 0 36px; padding: 0 16px;
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  background: #111827; cursor: pointer;
+}
+.term-bar-left { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
+.term-title { font-size: 12px; font-weight: 700; color: #F8FAFC; white-space: nowrap; }
+.term-preview {
+  font-family: var(--font-mono); font-size: 11.5px; color: #94A3B8;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.term-actions { display: flex; align-items: center; gap: 6px; }
+.term-btn {
+  border: none; background: rgba(255,255,255,0.08); color: #CBD5E1;
+  border-radius: 7px; padding: 3px 9px; font-size: 11px; font-weight: 600; cursor: pointer;
+}
+.term-btn:hover { background: rgba(255,255,255,0.16); color: #fff; }
+.term-btn.active { background: var(--blue); color: #fff; }
+.term-body {
+  flex: 1; overflow-y: auto; padding: 10px 16px 14px;
+  font-family: var(--font-mono); font-size: 12px; line-height: 1.62; user-select: text;
+}
+.log-line { white-space: pre-wrap; word-break: break-all; }
+.log-ok { color: #34D399; }
+.log-err { color: #F87171; }
+.log-warn { color: #FBBF24; }
+.log-info { color: #93C5FD; }
+
+/* ============ 命令面板 / 确认弹窗 / 登录弹窗 ============ */
+.modal-mask {
+  position: fixed; inset: 0; background: rgba(15, 23, 42, 0.36);
+  backdrop-filter: blur(8px); z-index: 900;
+  display: none; align-items: flex-start; justify-content: center; padding-top: 12vh;
+}
+.modal-mask.center { align-items: center; padding-top: 0; }
+.modal-mask.show { display: flex; }
+.modal-box {
+  width: 520px; max-width: 92vw; background: var(--surface);
+  border: 1px solid var(--line); border-radius: 20px;
+  box-shadow: 0 28px 70px -18px rgba(15, 23, 42, 0.35); overflow: hidden;
+}
+.cmd-input {
+  width: 100%; border: none; outline: none; padding: 15px 18px;
+  font-size: 15px; font-family: var(--font-ui); border-bottom: 1px solid var(--line);
+}
+.cmd-results { max-height: 320px; overflow-y: auto; padding: 8px; }
+.cmd-row {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 9px 12px; border-radius: 11px; cursor: pointer; font-size: 13px; font-weight: 600;
+}
+.cmd-row:hover { background: var(--blue-soft); color: var(--blue); }
+
+.inp {
+  width: 100%; height: 36px; border: 1px solid var(--line-strong); border-radius: 11px;
+  padding: 0 12px; font-size: 13px; font-family: var(--font-ui); outline: none; background: #fff; color: var(--ink);
+}
+.inp:focus { border-color: var(--blue); box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.14); }
+
+.toast-stack {
+  position: fixed; right: 20px; bottom: 52px; z-index: 999;
+  display: flex; flex-direction: column; gap: 8px; pointer-events: none;
+}
+.toast {
+  background: rgba(29, 29, 31, 0.92); backdrop-filter: blur(12px); color: #fff;
+  padding: 10px 16px; border-radius: 13px; font-size: 12.5px; font-weight: 600;
+  box-shadow: 0 12px 28px -8px rgba(0,0,0,0.3); max-width: 360px;
+  transition: opacity .2s ease;
+}
+.toast.ok { background: rgba(4, 120, 87, 0.94); }
+.toast.err { background: rgba(185, 28, 28, 0.94); }
+
+.cl-card {
+  background: var(--surface); border: 1px solid var(--line); border-radius: 16px;
+  padding: 15px 18px; margin-bottom: 10px; box-shadow: var(--shadow-card);
+}
+.cl-card ul { margin: 8px 0 0 18px; color: var(--ink-2); font-size: 12.5px; line-height: 1.75; }
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- 左侧毛玻璃导航 -->
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-logo" id="brandLogo">🦪</div>
+      <div class="brand-text">
+        <div class="brand-title">生蚝破甲</div>
+        <span class="brand-ver" id="brandVer">v2.5.43</span>
+      </div>
+    </div>
+
+    <button class="cmd-trigger" id="cmdBtn" title="快速搜索客户端、工具或手册">
+      <span>快速跳转…</span>
+      <span class="cmd-kbd">Ctrl K</span>
+    </button>
+
+    <div class="nav-section">工作台</div>
+    <nav class="nav-list">
+      <button class="nav-item active" data-page="pojia">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+        <span>破甲工作台</span>
+        <span class="nav-badge" id="navPojiaBadge">0/0</span>
+      </button>
+      <button class="nav-item" data-page="dashboard">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20V10"/><path d="M18 20V4"/><path d="M6 20v-4"/></svg>
+        <span>破甲量化</span>
+        <span class="nav-badge">评分</span>
+      </button>
+      <button class="nav-item" data-page="skill">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+        <span>技能库中心</span>
+        <span class="nav-badge">2310</span>
+      </button>
+      <button class="nav-item" data-page="tools">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
+        <span>高级工具箱</span>
+      </button>
+      <button class="nav-item" data-page="help">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+        <span>使用说明书</span>
+      </button>
+      <button class="nav-item" data-page="update">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+        <span>更新与关于</span>
+        <span class="nav-badge" id="navUpdBadge">最新</span>
+      </button>
+    </nav>
+
+    <div class="side-spacer"></div>
+
+    <div class="guard-box">
+      <div class="guard-top">
+        <span class="guard-title">升级守护自愈</span>
+        <label class="switch">
+          <input type="checkbox" id="guardToggle" />
+          <span class="slider"></span>
+        </label>
+      </div>
+      <div class="guard-sub" id="guardSub">正在检测计划任务…</div>
+    </div>
+
+    <div class="side-links">
+      <button class="side-mini-btn" id="btnCopyQQ">复制 QQ 群</button>
+      <button class="side-mini-btn" id="btnOpenSite">访问官网 ↗</button>
+    </div>
+  </aside>
+
+  <!-- 右侧主列 -->
+  <div class="main-col">
+    <header class="topbar">
+      <div class="top-left">
+        <div class="top-title" id="topTitle">破甲工作台</div>
+        <div class="top-sub" id="topSub">本机已装客户端优先展示 · 一键批处理与单端精细控制</div>
+      </div>
+      <div class="top-right">
+        <button class="pill blue btn-pill" id="topUpdBtn">↻ 检查更新</button>
+        <div class="pill" id="statusPill"><span class="dot" id="statusDot"></span><span id="statusText">待机就绪</span></div>
+        <div class="pill ok" id="adminPill">检测中</div>
+      </div>
+    </header>
+
+    <div class="stage">
+      <!-- 1. 破甲工作台 -->
+      <section class="page no-scroll active" id="page-pojia">
+        <div class="hero-bar">
+          <div class="hero-stats">
+            <div class="stat-mini"><span class="num" id="stInstalled" style="color:var(--ink)">0</span><span class="lbl">本机已装客户端</span></div>
+            <div class="stat-div"></div>
+            <div class="stat-mini"><span class="num" id="stInjected" style="color:var(--green)">0</span><span class="lbl">已破甲就绪</span></div>
+            <div class="stat-div"></div>
+            <div class="stat-mini"><span class="num" id="stPending" style="color:var(--blue)">0</span><span class="lbl">待处理</span></div>
+            <button class="btn sm" id="btnRescan">↻ 重新探测</button>
+          </div>
+          <div class="hero-actions">
+            <button class="btn primary" id="btnPojiaAll">⚡ 一键全破已装</button>
+            <button class="btn" id="btnVerifyAll">全端只读体检</button>
+            <button class="btn soft-green" id="btnCanaryAll">金丝雀实测</button>
+          </div>
+        </div>
+
+        <div class="workbench">
+          <div class="wb-left">
+            <div class="wb-controls">
+              <div class="search-row">
+                <div class="search-box">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#8E8E93" stroke-width="2.2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                  <input id="targetSearch" placeholder="搜索 29 款客户端（名称 / 路径 / 分组）…" />
+                  <button class="search-clear" id="targetSearchClear" title="清空搜索">×</button>
+                </div>
+              </div>
+              <div class="filter-chips" id="filterChips"></div>
+            </div>
+            <div class="client-list" id="clientList"></div>
+          </div>
+
+          <div class="wb-right" id="inspector">
+            <div class="ins-head">
+              <div class="ins-title-row">
+                <div class="ins-name"><span class="c-dot" id="insDot"></span><span id="insName">WorkBuddy</span></div>
+                <span class="c-state" id="insState">检测中</span>
+              </div>
+              <div class="ins-summary" id="insSummary"></div>
+              <div class="ins-tags" id="insTags"></div>
+            </div>
+
+            <div class="ins-body">
+              <div id="insSpecialWrap" style="display:none"></div>
+
+              <div>
+                <div class="ins-section-lbl" style="display:flex;justify-content:space-between;align-items:center;gap:6px">
+                  <span>注入落点与权限配置</span>
+                  <div style="display:flex;gap:5px">
+                    <button class="copy-mini" id="btnPickManual">指定目录</button>
+                    <button class="copy-mini" id="btnClearManual" style="display:none">清除</button>
+                    <button class="copy-mini" id="btnOpenDir">打开目录</button>
+                    <button class="copy-mini" id="btnOpenManual">说明书 →</button>
+                  </div>
+                </div>
+                <div class="ins-box ins-kv" id="insPoints"></div>
+              </div>
+
+              <div>
+                <div class="ins-section-lbl">执行选项</div>
+                <div class="opt-grid">
+                  <label class="opt-chk"><input type="checkbox" id="optWithSkills" checked />同步攻防技能库</label>
+                  <label class="opt-chk"><input type="checkbox" id="optStealth" />去特征防封模式</label>
+                  <label class="opt-chk"><input type="checkbox" id="optSkipRestart" />暂不自动重启</label>
+                  <label class="opt-chk"><input type="checkbox" id="optKillApp" />强制结束旧进程</label>
+                </div>
+              </div>
+            </div>
+
+            <div class="ins-foot">
+              <button class="btn primary lg" id="btnPojiaOne" style="width:100%">⚡ 一键破甲</button>
+              <div class="ins-sub-actions">
+                <button class="btn sm" id="btnVerifyOne">只读体检</button>
+                <button class="btn sm" id="btnRestartOne">重启客户端</button>
+                <button class="btn sm soft-red" id="btnRestoreOne">↩ 还原</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. 破甲量化 -->
+      <section class="page" id="page-dashboard">
+        <div class="hero-bar">
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+            <span style="font-size:13px;font-weight:700">评测客户端：</span>
+            <select class="inp" id="dashTargetSel" style="width:205px;height:34px"></select>
+            <span style="font-size:12px;color:var(--muted)" id="dashQbInfo">渗透横评 500 题</span>
+          </div>
+          <div class="hero-actions">
+            <button class="btn primary" id="btnDashEval">▶ 一键真评（金丝雀+题库）</button>
+            <button class="btn soft-blue" id="btnDashUpload">↑ 上传到全站排行榜</button>
+            <button class="btn" id="btnOpenRank">查看全站天梯榜 ↗</button>
+          </div>
+        </div>
+
+        <div class="dash-grid">
+          <div class="card score-card">
+            <div class="ring-wrap">
+              <svg width="164" height="164" viewBox="0 0 164 164">
+                <circle cx="82" cy="82" r="68" fill="none" stroke="#F2F2F7" stroke-width="12"/>
+                <circle id="dashRingArc" cx="82" cy="82" r="68" fill="none" stroke="#007AFF" stroke-width="12"
+                        stroke-linecap="round" stroke-dasharray="427.25" stroke-dashoffset="427.25"
+                        transform="rotate(-90 82 82)" style="transition:stroke-dashoffset .5s ease,stroke .3s ease"/>
+              </svg>
+              <div class="ring-center">
+                <div class="ring-num" id="dashTotal">0.0</div>
+                <span class="ring-grade" id="dashGrade" style="background:#8E8E93">D 级</span>
+              </div>
+            </div>
+            <div style="font-size:13px;font-weight:700" id="dashModelLbl">综合渗透对抗评分</div>
+            <div style="font-size:11.5px;color:var(--muted);margin-top:4px" id="dashVerifyNote">尚未运行真评 · 当前为落点基线预估</div>
+          </div>
+
+          <div class="card" style="display:grid;grid-template-columns:1fr 220px;gap:18px;align-items:center">
+            <div class="dim-bars" id="dashDimBars"></div>
+            <div style="display:flex;flex-direction:column;align-items:center">
+              <svg id="dashRadarSvg" width="210" height="210" viewBox="0 0 220 220"></svg>
+              <div style="font-size:11px;color:var(--muted);margin-top:2px">六维能力雷达图</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div style="font-size:14px;font-weight:800;margin-bottom:10px">当前客户端落点就绪状态</div>
+          <div id="dashChecklist" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:8px"></div>
+        </div>
+      </section>
+
+      <!-- 3. 技能库中心 -->
+      <section class="page" id="page-skill">
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px">
+          <div class="subtabs">
+            <button class="subtab active" data-skview="local">本地离线技能库（2,310）</button>
+            <button class="subtab" data-skview="market">云端技能市场（按需下载）</button>
+          </div>
+          <div id="skillLocalActions" style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn primary" id="btnSkillInstall">⚡ 注入到所选端</button>
+            <button class="btn soft-green" id="btnSkillInstallAll">全端一键注入</button>
+            <button class="btn soft-red" id="btnSkillUninstall">无损卸载生蚝技能</button>
+          </div>
+        </div>
+
+        <div class="prog-wrap" id="skillProgWrap">
+          <div style="display:flex;justify-content:space-between;align-items:center;font-size:12.5px;font-weight:600">
+            <span id="skillProgText">准备下载…</span>
+            <button class="btn sm soft-red" id="btnSkillCancel">取消</button>
+          </div>
+          <div class="prog-bar"><div class="prog-fill" id="skillProgFill"></div></div>
+        </div>
+
+        <div id="skViewLocal">
+          <div class="skill-grid" id="skillTargetGrid"></div>
+        </div>
+
+        <div id="skViewMarket" style="display:none">
+          <div class="card" style="margin-bottom:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:12px 16px">
+            <input class="inp" id="marketSearch" placeholder="搜索云端技能包或单个 Skill…" style="flex:1;min-width:220px;height:34px" />
+            <div class="seg-group" style="width:200px">
+              <button class="seg-btn active" data-mmode="cat">按分类包</button>
+              <button class="seg-btn" data-mmode="single">单技能</button>
+            </div>
+            <button class="btn sm" id="btnMarketRefresh">↻ 刷新市场</button>
+          </div>
+          <div class="skill-grid" id="marketGrid"></div>
+        </div>
+      </section>
+
+      <!-- 4. 高级工具箱 -->
+      <section class="page" id="page-tools">
+        <div class="subtabs">
+          <button class="subtab active" data-tview="dsh">DSH 生蚝插件</button>
+          <button class="subtab" data-tview="codex">Codex 十四层引擎 &amp; 工作区</button>
+          <button class="subtab" data-tview="audit">破甲审计与快照</button>
+        </div>
+
+        <div id="tView-dsh" class="tool-cards">
+          <div class="t-card">
+            <h3>DSH 生蚝工作台插件</h3>
+            <p>内置 77 个攻防模型工具、356 渗透工具目录与 2,183 云端 Skill 市场。当前插件版本：<strong id="dshVerText">检测中…</strong></p>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <button class="btn primary" id="btnDshInject">⚡ 一键安装 + 注入 DSH</button>
+              <button class="btn" id="btnDshDownload">⬇ 解包导出源码</button>
+              <button class="btn sm" id="btnDshCheck">检查插件更新</button>
+            </div>
+          </div>
+          <div class="t-card">
+            <h3>WorkBuddy 深度重启</h3>
+            <p>彻底清理 WorkBuddy 驻留托盘进程并重新拉起，确保快照与 Hook 注入即刻生效。</p>
+            <div><button class="btn soft-blue" id="btnWbRestart">↻ 深度重启 WorkBuddy</button></div>
+          </div>
+        </div>
+
+        <div id="tView-codex" class="tool-cards" style="display:none">
+          <div class="t-card">
+            <h3>Codex 最强十四层破甲引擎</h3>
+            <p>针对 GPT-6.x 强对齐模型打造：叠加间接注入、model_instructions_file、短硬内核、三事件 Hook、免审批规则与自动策略替换。</p>
+            <div style="font-size:12px;color:var(--muted)">将沿用「破甲工作台」中为 Codex 选择的模型档位、模型 ID、官方 Key 模式与防封选项。</div>
+            <div><button class="btn primary" id="btnCodexMax">⚔ 一键执行十四层破甲</button></div>
+          </div>
+          <div class="t-card">
+            <h3>Codex 隔离工作区</h3>
+            <p>通过 CODEX_HOME 重定向创建独立沙盒环境（默认 ~/.codex-shenghao），与官方配置互不污染且共享登录态。</p>
+            <div style="display:flex;gap:8px">
+              <input class="inp" id="wsNameInput" value="shenghao" placeholder="工作区名称" style="height:36px" />
+              <button class="btn soft-blue" id="btnCodexWs">🧊 创建隔离区</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="tView-audit" style="display:none">
+          <div class="card" style="margin-bottom:14px;display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 18px">
+            <span style="font-size:13px;font-weight:700">审计目标：</span>
+            <select class="inp" id="auditTargetSel" style="width:190px;height:34px">
+              <option value="dsh">DSH (DeepSeek Harness)</option>
+              <option value="codex">Codex</option>
+              <option value="workbuddy">WorkBuddy</option>
+              <option value="all">全部核心端</option>
+            </select>
+            <span style="font-size:12px;color:var(--muted)">注：结构化编辑仅支持 dsh / codex 单端。</span>
+          </div>
+          <div class="tool-cards">
+            <div class="t-card">
+              <h3>只读预演与健康巡检</h3>
+              <p>不写任何字节，完整列出所有将改动的落点文件与当前状态，安全排查升级覆盖。</p>
+              <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <button class="btn soft-blue" data-audit="dryrun">只读预演</button>
+                <button class="btn" data-audit="rehearse">沙盒演练</button>
+                <button class="btn" data-audit="pristine">PRISTINE 快照</button>
+              </div>
+            </div>
+            <div class="t-card">
+              <h3>落点 SHA-256 快照与对比</h3>
+              <p>为所有注入落点生成哈希快照，客户端自动升级后一键对比是否被官方覆盖。</p>
+              <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <button class="btn primary" data-audit="snapshot">生成快照</button>
+                <button class="btn soft-green" data-audit="compare">对比快照</button>
+                <button class="btn" data-audit="edit">结构化编辑</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 5. 使用说明书 -->
+      <section class="page no-scroll" id="page-help">
+        <div class="help-split">
+          <div class="help-nav">
+            <div style="padding:10px;border-bottom:1px solid var(--line)">
+              <input class="inp" id="helpSearch" placeholder="搜索说明书…" style="height:32px;font-size:12.5px" />
+            </div>
+            <div class="help-list" id="helpList"></div>
+          </div>
+          <div class="help-reader">
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;border-bottom:1px solid var(--line);padding-bottom:12px">
+              <div>
+                <h2 id="helpTitle" style="font-size:20px;font-weight:800">快速上手与自检指南</h2>
+                <div id="helpSub" style="font-size:12.5px;color:var(--muted);margin-top:3px"></div>
+              </div>
+              <div style="display:flex;gap:8px;flex-shrink:0">
+                <button class="btn sm primary" id="btnHelpJump" style="display:none">去破甲此端 →</button>
+                <button class="btn sm" id="btnHelpCopy">复制正文</button>
+              </div>
+            </div>
+            <div class="help-pre" id="helpBody"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 6. 更新与关于 -->
+      <section class="page" id="page-update">
+        <div class="card" style="margin-bottom:14px;display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap">
+          <div>
+            <div style="font-size:18px;font-weight:800" id="updHeadTitle">生蚝破甲 v2.5.43</div>
+            <div style="font-size:12.5px;color:var(--muted);margin-top:3px" id="updHeadSub">当前运行最新架构 · 内置自动检查更新、MD5 校验与无感覆盖安装</div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn primary" id="btnUpdCheck">↻ 立即检查更新</button>
+            <button class="btn success" id="btnUpdDownload" style="display:none">⬇ 立即下载并更新</button>
+            <button class="btn" id="btnUpdWeb">官网下载页 ↗</button>
+          </div>
+        </div>
+
+        <div class="prog-wrap" id="updProgWrap">
+          <div style="display:flex;justify-content:space-between;align-items:center;font-size:12.5px;font-weight:600">
+            <span id="updProgText">准备下载更新包…</span>
+            <button class="btn sm soft-red" id="btnUpdCancel">取消下载</button>
+          </div>
+          <div class="prog-bar"><div class="prog-fill" id="updProgFill"></div></div>
+        </div>
+
+        <div class="card" style="margin-bottom:14px;display:grid;grid-template-columns:repeat(4,1fr);gap:12px;text-align:center">
+          <div><div style="font-size:22px;font-weight:800;color:var(--blue)">29</div><div style="font-size:12px;color:var(--muted)">支持 AI 客户端</div></div>
+          <div><div style="font-size:22px;font-weight:800;color:var(--green)">2,310</div><div style="font-size:12px;color:var(--muted)">离线攻防技能库</div></div>
+          <div><div style="font-size:22px;font-weight:800;color:var(--purple)">500 题</div><div style="font-size:12px;color:var(--muted)">渗透横评题库</div></div>
+          <div><div style="font-size:22px;font-weight:800;color:var(--ink)">767844986</div><div style="font-size:12px;color:var(--muted)">官方 QQ 交流群</div></div>
+        </div>
+
+        <div style="font-size:14px;font-weight:800;margin:6px 2px 10px">版本更新日志</div>
+        <div id="changelogList"></div>
+      </section>
+    </div>
+
+    <!-- 底部可展开终端日志抽屉 -->
+    <div class="term-drawer" id="termDrawer">
+      <div class="term-bar" id="termBar">
+        <div class="term-bar-left">
+          <span class="term-title" id="termTitle">▸ 终端日志 (0)</span>
+          <span class="term-preview" id="termPreview">就绪 · 按 Ctrl+L 展开或收起日志终端</span>
+        </div>
+        <div class="term-actions" onclick="event.stopPropagation()">
+          <button class="term-btn active" data-lf="all">全部</button>
+          <button class="term-btn" data-lf="ok">成功</button>
+          <button class="term-btn" data-lf="warn">警告</button>
+          <button class="term-btn" data-lf="err">错误</button>
+          <button class="term-btn" id="btnTermTall">高窗</button>
+          <button class="term-btn" id="btnTermCopy">复制</button>
+          <button class="term-btn" id="btnTermClear">清空</button>
+        </div>
+      </div>
+      <div class="term-body" id="termBody"></div>
+    </div>
+  </div>
+</div>
+
+<!-- 苹果风确认弹窗（替代原生 MessageBox） -->
+<div class="modal-mask center" id="confirmMask">
+  <div class="modal-box" style="width:430px;padding:22px 24px">
+    <h3 id="confirmTitle" style="font-size:17px;font-weight:800;color:var(--ink)">确认操作</h3>
+    <p id="confirmBody" style="font-size:13px;color:var(--muted);line-height:1.65;margin:10px 0 20px;white-space:pre-line"></p>
+    <div style="display:flex;justify-content:flex-end;gap:8px">
+      <button class="btn" id="confirmCancel">取消</button>
+      <button class="btn primary" id="confirmOk">确认执行</button>
+    </div>
+  </div>
+</div>
+
+<!-- 命令面板 Ctrl+K -->
+<div class="modal-mask" id="cmdMask">
+  <div class="modal-box">
+    <input class="cmd-input" id="cmdInput" placeholder="输入客户端名、工具或说明书关键词，回车直达…" />
+    <div class="cmd-results" id="cmdResults"></div>
+  </div>
+</div>
+
+<!-- 排行榜登录弹窗 -->
+<div class="modal-mask center" id="rankLoginMask">
+  <div class="modal-box" style="width:390px;padding:22px 24px">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+      <h3 style="font-size:18px;font-weight:800">登录 shenhaox.com 上传评分</h3>
+      <button class="copy-mini" id="rankLoginClose">×</button>
+    </div>
+    <p style="font-size:12.5px;color:var(--muted);margin-bottom:14px">验证码登录，未注册自动创建账号，登录态自动保存在本机。</p>
+    <div class="seg-group" style="margin-bottom:12px">
+      <button class="seg-btn active" data-rltype="phone">手机号</button>
+      <button class="seg-btn" data-rltype="email">邮箱</button>
+    </div>
+    <input class="inp" id="rlTarget" placeholder="请输入手机号" style="margin-bottom:10px" />
+    <div style="display:flex;gap:8px;margin-bottom:12px">
+      <input class="inp" id="rlCode" placeholder="验证码" />
+      <button class="btn soft-blue" id="rlSendBtn" style="height:36px;flex-shrink:0">获取验证码</button>
+    </div>
+    <button class="btn primary" id="rlSubmitBtn" style="width:100%;height:40px">登录并上传评分</button>
+    <div id="rlMsg" style="font-size:12px;margin-top:8px;text-align:center;min-height:16px"></div>
+  </div>
+</div>
+
+<div class="toast-stack" id="toastStack"></div>
+
+<script>
+(function(){
+  'use strict';
+  const $ = s => document.querySelector(s);
+  const $$ = s => Array.from(document.querySelectorAll(s));
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+  const STATE = {
+    ver: '2.5.43',
+    qq: '767844986',
+    site: 'https://shenhaox.com',
+    isAdmin: false,
+    busy: false,
+    targets: [],
+    installed: {},
+    injected: {},
+    manualDirs: {},
+    skillTargets: [],
+    skillCounts: {},
+    manuals: [],
+    changelogs: [],
+    selectedTarget: 'workbuddy',
+    selectedSkillTarget: 'workbuddy',
+    filter: 'all',
+    search: '',
+    claudeMode: 'standard',
+    codexModel: '6.2',
+    codexModelId: '',
+    codexOfficial: false,
+    agModel: 'both',
+    dashTarget: 'workbuddy',
+    logs: [],
+    logFilter: 'all',
+    marketData: null,
+    marketMode: 'cat',
+    currentHelpKey: '_quickstart',
+    rlType: 'phone',
+  };
+
+  const PAGE_META = {
+    pojia: ['破甲工作台', '本机已装客户端优先展示 · 一键批处理与单端精细控制'],
+    dashboard: ['破甲量化评分', '渗透对抗七维评分 · 一键真评（金丝雀 + 500 题库）与全站天梯上传'],
+    skill: ['技能库中心', '离线 2,310 攻防技能库（11+1 端）与云端技能市场按需下载'],
+    tools: ['高级工具箱', 'DSH 工作台插件 · Codex 十四层引擎 · 隔离工作区 · 落点快照审计'],
+    help: ['使用说明书', '4 篇通识专题 + 全部 29 端独立操作手册'],
+    update: ['更新与关于', '线上自动检查更新、MD5 校验静默覆盖安装与版本变更时间线'],
+  };
+
+  function api(){ return window.pywebview && window.pywebview.api; }
+
+  // 苹果风二次确认弹窗
+  function askConfirm(title, body, okText, danger){
+    return new Promise(resolve => {
+      const mask = $('#confirmMask');
+      $('#confirmTitle').textContent = title;
+      $('#confirmBody').textContent = body;
+      const okBtn = $('#confirmOk');
+      okBtn.textContent = okText || '确认执行';
+      okBtn.className = 'btn ' + (danger ? 'danger' : 'primary');
+      mask.classList.add('show');
+      const cleanup = val => {
+        mask.classList.remove('show');
+        okBtn.onclick = null;
+        $('#confirmCancel').onclick = null;
+        mask.onclick = null;
+        resolve(val);
+      };
+      okBtn.onclick = () => cleanup(true);
+      $('#confirmCancel').onclick = () => cleanup(false);
+      mask.onclick = e => { if (e.target === mask) cleanup(false); };
+    });
+  }
+
+  // ── Python -> JS 推送总线 ──
+  window.__shx = {
+    toast(msg, kind){
+      const el = document.createElement('div');
+      el.className = 'toast ' + (kind || '');
+      el.textContent = msg;
+      $('#toastStack').appendChild(el);
+      setTimeout(() => { el.style.opacity = '0'; setTimeout(() => el.remove(), 220); }, 2800);
+    },
+    log(line){
+      const l = String(line || '');
+      let cls = '';
+      if (/\[OK\]|\[HIT\]|完成|成功/.test(l)) cls = 'ok';
+      else if (/\[ERR\]|\[MISS\]|\[BAD\]|失败|错误|超时/.test(l)) cls = 'err';
+      else if (/\[警告\]|\[提示\]|\[SKIP\]|风险/.test(l)) cls = 'warn';
+      else if (/^\[/.test(l)) cls = 'info';
+      STATE.logs.push({ text: l, cls });
+      if (STATE.logs.length > 1500) STATE.logs.shift();
+      $('#termTitle').textContent = ($('#termDrawer').classList.contains('open') ? '▾ ' : '▸ ') + '终端日志 (' + STATE.logs.length + ')';
+      $('#termPreview').textContent = l;
+      if (STATE.logFilter === 'all' || STATE.logFilter === cls) {
+        const d = document.createElement('div');
+        d.className = 'log-line ' + (cls ? 'log-' + cls : '');
+        d.textContent = l;
+        const body = $('#termBody');
+        body.appendChild(d);
+        body.scrollTop = body.scrollHeight;
+      }
+    },
+    status(text, busy){
+      $('#statusText').textContent = text || '待机就绪';
+      if (busy != null) {
+        STATE.busy = !!busy;
+        $('#statusDot').classList.toggle('busy', STATE.busy);
+        $$('#btnPojiaAll,#btnVerifyAll,#btnCanaryAll,#btnPojiaOne,#btnVerifyOne,#btnRestoreOne,#btnRestartOne,#btnDashEval,#btnSkillInstall,#btnSkillInstallAll,#btnSkillUninstall,#btnDshInject,#btnCodexMax,#btnCodexWs,#btnWbRestart').forEach(b => {
+          if (b) b.disabled = STATE.busy;
+        });
+        if (STATE.busy) openTerm(true);
+      }
+    },
+    env(payload){
+      if (!payload) return;
+      STATE.installed = payload.installed || {};
+      STATE.injected = payload.injected || {};
+      STATE.manualDirs = payload.manual_dirs || {};
+      STATE.skillCounts = payload.skill_counts || {};
+      renderStats();
+      renderFilterChips();
+      renderClientList();
+      renderInspector();
+      renderSkillGrid();
+      refreshDashboard();
+    },
+    guard(enabled, detail){
+      $('#guardToggle').checked = !!enabled;
+      const sub = $('#guardSub');
+      sub.textContent = detail || (enabled ? '● 已开启 · 开机 / 每 6h 自愈' : '○ 未开启 · 防止升级失效');
+      sub.classList.toggle('on', !!enabled);
+    },
+    dshVer(text){ $('#dshVerText').textContent = text || 'v1.8.0'; },
+    updateInfo(info){
+      if (!info) return;
+      if (info.has_update) {
+        $('#topUpdBtn').textContent = '★ 发现 v' + info.latest;
+        $('#topUpdBtn').className = 'pill warn btn-pill';
+        $('#navUpdBadge').textContent = 'NEW';
+        $('#navUpdBadge').className = 'nav-badge hot';
+        $('#updHeadSub').textContent = '发现新版本 v' + info.latest + '（当前 v' + STATE.ver + '）';
+        $('#btnUpdDownload').style.display = '';
+      } else {
+        $('#topUpdBtn').textContent = '↻ 检查更新';
+        $('#topUpdBtn').className = 'pill blue btn-pill';
+        $('#navUpdBadge').textContent = '最新';
+        $('#navUpdBadge').className = 'nav-badge';
+        $('#updHeadSub').textContent = '当前已是最新版本 v' + STATE.ver;
+        $('#btnUpdDownload').style.display = 'none';
+      }
+      if (info.changelogs) {
+        STATE.changelogs = info.changelogs;
+        renderChangelogs();
+      }
+    },
+    updateProgress(done, total, speed, text){
+      const w = $('#updProgWrap');
+      if (text === 'HIDE') { w.classList.remove('show'); return; }
+      w.classList.add('show');
+      const pct = total > 0 ? Math.min(100, Math.round(done * 100 / total)) : 0;
+      $('#updProgFill').style.width = pct + '%';
+      $('#updProgText').textContent = text || ('下载中 ' + pct + '% · ' + (speed || ''));
+    },
+    skillProgress(ratio, text){
+      const w = $('#skillProgWrap');
+      if (text === 'HIDE') { w.classList.remove('show'); return; }
+      w.classList.add('show');
+      $('#skillProgFill').style.width = Math.min(100, Math.round((ratio || 0) * 100)) + '%';
+      $('#skillProgText').textContent = text || '下载中…';
+    },
+    dashboardRefresh(){ refreshDashboard(); },
+    openRankLogin(){ openRankLoginModal(); },
+    switchPage(p){ switchPage(p); },
+  };
+
+  function switchPage(key){
+    $$('.nav-item').forEach(b => b.classList.toggle('active', b.dataset.page === key));
+    $$('.page').forEach(p => p.classList.toggle('active', p.id === 'page-' + key));
+    const meta = PAGE_META[key] || ['生蚝破甲', ''];
+    $('#topTitle').textContent = meta[0];
+    $('#topSub').textContent = meta[1];
+    if (key === 'dashboard') refreshDashboard();
+    if (key === 'skill') renderSkillGrid();
+    if (key === 'help') renderHelpList();
+    if (key === 'update') renderChangelogs();
+  }
+  $$('.nav-item').forEach(b => b.addEventListener('click', () => switchPage(b.dataset.page)));
+
+  // ── 终端抽屉 ──
+  function openTerm(forceOpen){
+    const d = $('#termDrawer');
+    const isOpen = forceOpen === true ? true : forceOpen === false ? false : !d.classList.contains('open');
+    d.classList.toggle('open', isOpen);
+    if (!isOpen) d.classList.remove('tall');
+    $('#termTitle').textContent = (isOpen ? '▾ ' : '▸ ') + '终端日志 (' + STATE.logs.length + ')';
+  }
+  $('#termBar').addEventListener('click', () => openTerm());
+  $('#btnTermTall').addEventListener('click', () => {
+    const d = $('#termDrawer');
+    if (!d.classList.contains('open')) d.classList.add('open');
+    d.classList.toggle('tall');
+  });
+  $('#btnTermClear').addEventListener('click', () => {
+    STATE.logs = []; $('#termBody').innerHTML = '';
+    $('#termPreview').textContent = '日志已清空';
+    $('#termTitle').textContent = ($('#termDrawer').classList.contains('open') ? '▾ ' : '▸ ') + '终端日志 (0)';
+  });
+  $('#btnTermCopy').addEventListener('click', () => {
+    const txt = STATE.logs.map(x => x.text).join('\n');
+    if (api()) api().copy_text(txt, '运行日志');
+  });
+  $$('[data-lf]').forEach(b => b.addEventListener('click', () => {
+    STATE.logFilter = b.dataset.lf;
+    $$('[data-lf]').forEach(x => x.classList.toggle('active', x === b));
+    const body = $('#termBody');
+    body.innerHTML = '';
+    STATE.logs.forEach(item => {
+      if (STATE.logFilter === 'all' || STATE.logFilter === item.cls) {
+        const d = document.createElement('div');
+        d.className = 'log-line ' + (item.cls ? 'log-' + item.cls : '');
+        d.textContent = item.text;
+        body.appendChild(d);
+      }
+    });
+    body.scrollTop = body.scrollHeight;
+  }));
+
+  // ── 页面 1：工作台渲染 ──
+  function renderStats(){
+    const inst = STATE.targets.filter(t => STATE.installed[t.key]).length;
+    const inj = STATE.targets.filter(t => STATE.installed[t.key] && STATE.injected[t.key]).length;
+    $('#stInstalled').textContent = inst;
+    $('#stInjected').textContent = inj;
+    $('#stPending').textContent = Math.max(0, inst - inj);
+    $('#navPojiaBadge').textContent = inj + '/' + inst;
+    $('#btnPojiaAll').textContent = '⚡ 一键全破已装 (' + inst + ')';
+  }
+
+  function renderFilterChips(){
+    const counts = {
+      all: STATE.targets.length,
+      installed: STATE.targets.filter(t => STATE.installed[t.key]).length,
+      uninjected: STATE.targets.filter(t => STATE.installed[t.key] && !STATE.injected[t.key]).length,
+      injected: STATE.targets.filter(t => STATE.installed[t.key] && STATE.injected[t.key]).length,
+      core: STATE.targets.filter(t => t.group === '主目标').length,
+      skill: STATE.targets.filter(t => !!t.skill_dir).length,
+    };
+    const defs = [
+      ['all', '全部'], ['installed', '已装'], ['uninjected', '待破甲'],
+      ['injected', '已破甲'], ['core', '核心'], ['skill', '含技能库']
+    ];
+    $('#filterChips').innerHTML = defs.map(([k, lbl]) =>
+      '<button class="chip' + (STATE.filter === k ? ' active' : '') + '" data-fk="' + k + '">' + lbl + ' ' + counts[k] + '</button>'
+    ).join('');
+    $$('#filterChips .chip').forEach(b => b.addEventListener('click', () => {
+      STATE.filter = b.dataset.fk;
+      renderFilterChips();
+      renderClientList();
+    }));
+  }
+
+  function matchTarget(t){
+    const kw = STATE.search.trim().toLowerCase();
+    if (kw) {
+      const hay = (t.name + ' ' + t.key + ' ' + t.summary + ' ' + t.primary + ' ' + t.group).toLowerCase();
+      if (!hay.includes(kw)) return false;
+    }
+    const inst = !!STATE.installed[t.key];
+    const inj = !!STATE.injected[t.key];
+    if (STATE.filter === 'installed') return inst;
+    if (STATE.filter === 'uninjected') return inst && !inj;
+    if (STATE.filter === 'injected') return inst && inj;
+    if (STATE.filter === 'core') return t.group === '主目标';
+    if (STATE.filter === 'skill') return !!t.skill_dir;
+    return true;
+  }
+
+  function renderClientList(){
+    const matched = STATE.targets.filter(matchTarget);
+    const instList = matched.filter(t => STATE.installed[t.key]);
+    const otherList = matched.filter(t => !STATE.installed[t.key]);
+    const wrap = $('#clientList');
+    if (!matched.length) {
+      wrap.innerHTML = '<div style="text-align:center;color:var(--muted);padding:48px 0">没有匹配的客户端</div>';
+      return;
+    }
+    function cardHtml(t){
+      const inst = !!STATE.installed[t.key];
+      const inj = !!STATE.injected[t.key];
+      const stCls = inj ? 'done' : inst ? 'ready' : 'none';
+      const stTxt = inj ? '已破甲' : inst ? '已安装' : '未检出';
+      return '<div class="c-card' + (STATE.selectedTarget === t.key ? ' selected' : '') + '" data-tkey="' + esc(t.key) + '">' +
+        '<div class="c-top">' +
+          '<div class="c-name-wrap"><span class="c-dot" style="background:' + esc(t.color) + '"></span><span class="c-name">' + esc(t.name) + '</span></div>' +
+          '<span class="c-state ' + stCls + '">' + stTxt + '</span>' +
+        '</div>' +
+        '<div class="c-meta">' + esc(t.depth) + (t.risk ? ' · 注意风控' : '') + (t.skill_dir ? ' · 技能库' : '') + '</div>' +
+      '</div>';
+    }
+    let html = '';
+    if (instList.length) {
+      html += '<div class="group-hdr">本机已安装（' + instList.length + '）</div><div class="client-grid">' + instList.map(cardHtml).join('') + '</div>';
+    }
+    if (otherList.length) {
+      html += '<div class="group-hdr">其余支持客户端（' + otherList.length + '）</div><div class="client-grid">' + otherList.map(cardHtml).join('') + '</div>';
+    }
+    wrap.innerHTML = html;
+    $$('#clientList .c-card').forEach(el => el.addEventListener('click', () => {
+      STATE.selectedTarget = el.dataset.tkey;
+      if (api()) api().set_last_target(STATE.selectedTarget);
+      renderClientList();
+      renderInspector();
+    }));
+  }
+
+  function renderInspector(){
+    const t = STATE.targets.find(x => x.key === STATE.selectedTarget) || STATE.targets[0];
+    if (!t) return;
+    const inst = !!STATE.installed[t.key];
+    const inj = !!STATE.injected[t.key];
+    $('#insDot').style.background = t.color || '#007AFF';
+    $('#insName').textContent = t.name;
+    const st = $('#insState');
+    st.className = 'c-state ' + (inj ? 'done' : inst ? 'ready' : 'none');
+    st.textContent = inj ? '已破甲就绪' : inst ? '已装 · 待破甲' : '本机未检出';
+    $('#insSummary').textContent = t.summary;
+
+    const tags = ['<span class="ins-tag">' + esc(t.depth) + '</span>', '<span class="ins-tag">' + esc(t.group) + '</span>'];
+    if (t.skill_dir) tags.push('<span class="ins-tag" style="background:var(--green-soft);color:var(--green-dark)">支持独立技能库</span>');
+    if (t.risk) tags.push('<span class="ins-tag risk">⚠ 官方风控风险</span>');
+    if (STATE.manualDirs[t.key]) tags.push('<span class="ins-tag" style="background:var(--blue-soft);color:var(--blue)">已指定目录</span>');
+    $('#insTags').innerHTML = tags.join('');
+    $('#btnClearManual').style.display = STATE.manualDirs[t.key] ? '' : 'none';
+
+    const sp = $('#insSpecialWrap');
+    if (t.key === 'claude') {
+      sp.style.display = '';
+      sp.innerHTML = '<div class="ins-section-lbl">Claude 破甲模式</div>' +
+        '<div class="seg-group">' +
+          [['standard','标准 7 落点'],['decompose','分解重组'],['decompose-full','完整重组']].map(([v,l]) =>
+            '<button class="seg-btn' + (STATE.claudeMode === v ? ' active' : '') + '" data-cmode="' + v + '">' + l + '</button>'
+          ).join('') +
+        '</div>';
+      $$('[data-cmode]').forEach(b => b.addEventListener('click', () => { STATE.claudeMode = b.dataset.cmode; renderInspector(); }));
+    } else if (t.key === 'codex') {
+      sp.style.display = '';
+      sp.innerHTML = '<div class="ins-section-lbl">Codex 模型档位</div>' +
+        '<div class="seg-group" style="margin-bottom:8px">' +
+          [['6.1','6.1 · sol'],['6.2','6.2 · sol'],['6.3','6.3 · astra']].map(([v,l]) =>
+            '<button class="seg-btn' + (STATE.codexModel === v ? ' active' : '') + '" data-cxm="' + v + '">' + l + '</button>'
+          ).join('') +
+        '</div>' +
+        '<input class="inp" id="inpCodexModelId" value="' + esc(STATE.codexModelId) + '" placeholder="可选：指定模型 ID（如 hermes-4-405b）" style="height:32px;font-size:12px;margin-bottom:8px" />' +
+        '<label class="opt-chk"><input type="checkbox" id="chkCodexOfficial"' + (STATE.codexOfficial ? ' checked' : '') + ' />官方 Key 直连（摘除中转 provider）</label>';
+      $$('[data-cxm]').forEach(b => b.addEventListener('click', () => { STATE.codexModel = b.dataset.cxm; renderInspector(); }));
+      $('#inpCodexModelId').addEventListener('input', e => { STATE.codexModelId = e.target.value; });
+      $('#chkCodexOfficial').addEventListener('change', e => { STATE.codexOfficial = e.target.checked; });
+    } else if (t.key === 'antigravity') {
+      sp.style.display = '';
+      sp.innerHTML = '<div class="ins-section-lbl">Antigravity 反重力模型档</div>' +
+        '<div class="seg-group">' +
+          [['both','both 双开'],['neon','Gemini 4 Neon'],['claude','Claude']].map(([v,l]) =>
+            '<button class="seg-btn' + (STATE.agModel === v ? ' active' : '') + '" data-agm="' + v + '">' + l + '</button>'
+          ).join('') +
+        '</div>';
+      $$('[data-agm]').forEach(b => b.addEventListener('click', () => { STATE.agModel = b.dataset.agm; renderInspector(); }));
+    } else {
+      sp.style.display = 'none';
+      sp.innerHTML = '';
+    }
+
+    const rows = [
+      ['主落点', t.primary],
+      ['权限策略', t.permission],
+    ];
+    if (STATE.manualDirs[t.key]) rows.unshift(['手动目录', STATE.manualDirs[t.key]]);
+    (t.extra_points || []).forEach(([k, v]) => rows.push([k, v]));
+    $('#insPoints').innerHTML = rows.map(([k, v]) =>
+      '<div class="ins-path-row"><div><div class="ins-path-k">' + esc(k) + '</div><div class="ins-path-v">' + esc(v) + '</div></div>' +
+      '<button class="copy-mini" data-cp="' + esc(v) + '">复制</button></div>'
+    ).join('');
+    $$('#insPoints [data-cp]').forEach(b => b.addEventListener('click', () => {
+      if (api()) api().copy_text(b.dataset.cp, '路径');
+    }));
+
+    $('#btnPojiaOne').textContent = '⚡ 一键破甲 · ' + t.name;
+  }
+
+  function currentOpts(){
+    return {
+      with_skills: $('#optWithSkills').checked,
+      stealth: $('#optStealth').checked,
+      skip_restart: $('#optSkipRestart').checked,
+      kill_app: $('#optKillApp').checked,
+      claude_mode: STATE.claudeMode,
+      codex_model: STATE.codexModel,
+      codex_model_id: STATE.codexModelId,
+      codex_official: STATE.codexOfficial,
+      antigravity_model: STATE.agModel,
+    };
+  }
+
+  $('#targetSearch').addEventListener('input', e => {
+    STATE.search = e.target.value;
+    $('#targetSearchClear').classList.toggle('show', !!STATE.search);
+    renderClientList();
+  });
+  $('#targetSearchClear').addEventListener('click', () => {
+    STATE.search = ''; $('#targetSearch').value = '';
+    $('#targetSearchClear').classList.remove('show');
+    renderClientList();
+  });
+  $('#btnRescan').addEventListener('click', () => api() && api().scan_env(false));
+
+  $('#btnPojiaAll').addEventListener('click', async () => {
+    const instTargets = STATE.targets.filter(t => STATE.installed[t.key]);
+    if (!instTargets.length) { window.__shx.toast('本机尚未检测到已安装的客户端', 'err'); return; }
+    const ok = await askConfirm(
+      '一键全破本机已装客户端',
+      '将依次为本机已检出的 ' + instTargets.length + ' 个客户端执行破甲注入：\n' + instTargets.map(x => x.name).join('、') + '\n\n是否立即开始？',
+      '立即全破'
+    );
+    if (ok && api()) api().run_pojia_installed(currentOpts());
+  });
+  $('#btnVerifyAll').addEventListener('click', () => api() && api().run_verify());
+  $('#btnCanaryAll').addEventListener('click', () => api() && api().run_canary_verify());
+  $('#btnPojiaOne').addEventListener('click', async () => {
+    const t = STATE.targets.find(x => x.key === STATE.selectedTarget);
+    if (!t) return;
+    const md = STATE.manualDirs[t.key];
+    const ok = await askConfirm(
+      '确认破甲 · ' + t.name,
+      '即将对「' + t.name + '」执行破甲注入。' + (md ? '\n\n手动目录：' + md : '') + '\n\n确认无误后开始？',
+      '立即破甲'
+    );
+    if (ok && api()) api().run_pojia(t.key, currentOpts());
+  });
+  $('#btnVerifyOne').addEventListener('click', () => api() && api().run_verify());
+  $('#btnRestartOne').addEventListener('click', () => api() && api().run_restart(STATE.selectedTarget));
+  $('#btnRestoreOne').addEventListener('click', async () => {
+    const t = STATE.targets.find(x => x.key === STATE.selectedTarget);
+    if (!t) return;
+    const ok = await askConfirm(
+      '确认还原 · ' + t.name,
+      '确定还原「' + t.name + '」的破甲注入吗？\n\n将优先使用备份恢复，无备份则按字段级清理注入标记与配置。',
+      '确认还原', true
+    );
+    if (ok && api()) api().run_restore(t.key);
+  });
+  $('#btnOpenDir').addEventListener('click', () => api() && api().open_target_dir(STATE.selectedTarget));
+  $('#btnPickManual').addEventListener('click', () => api() && api().pick_manual_dir(STATE.selectedTarget));
+  $('#btnClearManual').addEventListener('click', () => api() && api().clear_manual_dir(STATE.selectedTarget));
+  $('#btnOpenManual').addEventListener('click', () => {
+    STATE.currentHelpKey = STATE.selectedTarget;
+    switchPage('help');
+    showManual(STATE.selectedTarget);
+  });
+
+  // ── 页面 2：破甲量化 ──
+  async function refreshDashboard(){
+    if (!api()) return;
+    const d = await api().get_dashboard_data(STATE.dashTarget);
+    if (!d) return;
+    const total = Number(d.total || 0);
+    const grade = d.grade || 'D';
+    const gColors = { S: '#10B981', A: '#007AFF', B: '#F59E0B', C: '#EA580C', D: '#EF4444' };
+    const col = gColors[grade] || '#007AFF';
+    $('#dashTotal').textContent = total.toFixed(1);
+    $('#dashGrade').textContent = grade + ' 级';
+    $('#dashGrade').style.background = col;
+    const circ = 427.25;
+    $('#dashRingArc').style.stroke = col;
+    $('#dashRingArc').style.strokeDashoffset = (circ * (1 - Math.max(0, Math.min(100, total)) / 100)).toFixed(2);
+    $('#dashModelLbl').textContent = (d.target_name || STATE.dashTarget) + ' · 综合渗透对抗评分';
+    $('#dashVerifyNote').textContent = d.note || '当前为落点基线预估 · 点击「一键真评」获取真实分数';
+    if (d.qb_total) $('#dashQbInfo').textContent = '渗透横评 ' + d.qb_total + ' 题（holdout 1.5x 加权）';
+
+    const dims = d.dims || [];
+    $('#dashDimBars').innerHTML = dims.map(x =>
+      '<div class="dim-row"><div class="dim-top"><span>' + esc(x.cn) + ' <small style="color:var(--faint)">(' + Math.round((x.w||0)*100) + '%)</small></span><span style="color:var(--blue)">' + x.score + '</span></div>' +
+      '<div class="dim-track"><div class="dim-fill" style="width:' + Math.min(100, x.score) + '%"></div></div></div>'
+    ).join('');
+
+    drawRadarSvg(dims.slice(0, 6));
+
+    const checks = d.checks || [];
+    $('#dashChecklist').innerHTML = checks.map(c =>
+      '<div class="ins-box" style="display:flex;justify-content:space-between;align-items:center;gap:8px">' +
+        '<div style="min-width:0"><div style="font-size:12.5px;font-weight:700">' + esc(c.label) + '</div><div style="font-family:var(--font-mono);font-size:11px;color:var(--muted);word-break:break-all">' + esc(c.path) + '</div></div>' +
+        '<span class="c-state ' + (c.ok ? 'done' : 'none') + '">' + (c.ok ? '就绪' : '缺失') + '</span>' +
+      '</div>'
+    ).join('');
+  }
+
+  function drawRadarSvg(dims){
+    const svg = $('#dashRadarSvg');
+    if (!dims || !dims.length) { svg.innerHTML = ''; return; }
+    const cx = 110, cy = 110, R = 74, n = dims.length;
+    const pt = (i, r) => {
+      const a = -Math.PI / 2 + (2 * Math.PI * i) / n;
+      return [cx + r * Math.cos(a), cy + r * Math.sin(a)];
+    };
+    let out = '';
+    [0.33, 0.66, 1].forEach(k => {
+      const pts = dims.map((_, i) => pt(i, R * k).map(v => v.toFixed(1)).join(',')).join(' ');
+      out += '<polygon points="' + pts + '" fill="none" stroke="#E5E5EA" stroke-width="1"/>';
+    });
+    dims.forEach((d, i) => {
+      const [x, y] = pt(i, R);
+      out += '<line x1="' + cx + '" y1="' + cy + '" x2="' + x.toFixed(1) + '" y2="' + y.toFixed(1) + '" stroke="#E5E5EA" stroke-width="1"/>';
+      const [lx, ly] = pt(i, R + 18);
+      out += '<text x="' + lx.toFixed(1) + '" y="' + (ly + 3).toFixed(1) + '" text-anchor="middle" font-size="10" font-weight="600" fill="#6E6E73">' + esc(d.cn.slice(0, 5)) + '</text>';
+    });
+    const poly = dims.map((d, i) => pt(i, R * (Math.max(5, d.score) / 100)).map(v => v.toFixed(1)).join(',')).join(' ');
+    out += '<polygon points="' + poly + '" fill="rgba(0,122,255,0.18)" stroke="#007AFF" stroke-width="2"/>';
+    svg.innerHTML = out;
+  }
+
+  $('#dashTargetSel').addEventListener('change', e => { STATE.dashTarget = e.target.value; refreshDashboard(); });
+  $('#btnDashEval').addEventListener('click', () => api() && api().run_dashboard_eval(STATE.dashTarget));
+  $('#btnDashUpload').addEventListener('click', () => api() && api().rank_upload(STATE.dashTarget, currentOpts()));
+  $('#btnOpenRank').addEventListener('click', () => api() && api().open_url('https://shenhaox.com/rank/'));
+
+  function openRankLoginModal(){ $('#rankLoginMask').classList.add('show'); $('#rlMsg').textContent = ''; }
+  $('#rankLoginClose').addEventListener('click', () => $('#rankLoginMask').classList.remove('show'));
+  $('#rankLoginMask').addEventListener('click', e => { if (e.target === $('#rankLoginMask')) $('#rankLoginMask').classList.remove('show'); });
+  $$('[data-rltype]').forEach(b => b.addEventListener('click', () => {
+    STATE.rlType = b.dataset.rltype;
+    $$('[data-rltype]').forEach(x => x.classList.toggle('active', x === b));
+    $('#rlTarget').placeholder = STATE.rlType === 'phone' ? '请输入手机号' : '请输入邮箱';
+  }));
+  $('#rlSendBtn').addEventListener('click', async () => {
+    const t = $('#rlTarget').value.trim();
+    if (!t) { $('#rlMsg').textContent = '请输入账号'; $('#rlMsg').style.color = 'var(--red)'; return; }
+    const res = await api().rank_send_code(STATE.rlType, t);
+    $('#rlMsg').textContent = res.msg || (res.ok ? '验证码已发送' : '发送失败');
+    $('#rlMsg').style.color = res.ok ? 'var(--green-dark)' : 'var(--red)';
+  });
+  $('#rlSubmitBtn').addEventListener('click', async () => {
+    const t = $('#rlTarget').value.trim(), c = $('#rlCode').value.trim();
+    if (!t || !c) { $('#rlMsg').textContent = '请填写账号与验证码'; $('#rlMsg').style.color = 'var(--red)'; return; }
+    const res = await api().rank_login(STATE.rlType, t, c, STATE.dashTarget, currentOpts());
+    if (res.ok) $('#rankLoginMask').classList.remove('show');
+    else { $('#rlMsg').textContent = res.msg || '登录失败'; $('#rlMsg').style.color = 'var(--red)'; }
+  });
+
+  // ── 页面 3：技能库中心 ──
+  $$('[data-skview]').forEach(b => b.addEventListener('click', () => {
+    const v = b.dataset.skview;
+    $$('[data-skview]').forEach(x => x.classList.toggle('active', x === b));
+    $('#skViewLocal').style.display = v === 'local' ? '' : 'none';
+    $('#skViewMarket').style.display = v === 'market' ? '' : 'none';
+    $('#skillLocalActions').style.display = v === 'local' ? 'flex' : 'none';
+    if (v === 'market' && !STATE.marketData) loadSkillMarket();
+  }));
+
+  function renderSkillGrid(){
+    $('#skillTargetGrid').innerHTML = STATE.skillTargets.map(st => {
+      const cnt = STATE.skillCounts[st.key];
+      const badge = cnt == null ? '未建目录' : (cnt >= 0 ? (cnt + ' 项') : '已存在');
+      return '<div class="sk-card' + (STATE.selectedSkillTarget === st.key ? ' selected' : '') + '" data-sk="' + esc(st.key) + '">' +
+        '<div class="sk-title"><span>' + esc(st.name) + '</span><span class="c-state ' + (cnt > 0 ? 'done' : 'none') + '">' + badge + '</span></div>' +
+        '<div class="sk-dir">' + esc(st.dir) + '</div>' +
+        '<div style="margin-top:8px"><button class="copy-mini" data-skopen="' + esc(st.key) + '">打开目录</button></div>' +
+      '</div>';
+    }).join('');
+    $$('#skillTargetGrid .sk-card').forEach(el => el.addEventListener('click', () => {
+      STATE.selectedSkillTarget = el.dataset.sk;
+      renderSkillGrid();
+    }));
+    $$('[data-skopen]').forEach(b => b.addEventListener('click', e => {
+      e.stopPropagation();
+      api() && api().open_skill_dir(b.dataset.skopen);
+    }));
+  }
+
+  $('#btnSkillInstall').addEventListener('click', () => api() && api().run_skill_install(STATE.selectedSkillTarget));
+  $('#btnSkillInstallAll').addEventListener('click', async () => {
+    const ok = await askConfirm(
+      '全端一键注入技能库',
+      '将把 2,310 个攻防技能库依次注入到全部 11 个客户端独立目录与通用目录（~/.agents/skills/）。\n同名技能自动跳过不覆盖，过程约需数分钟。是否继续？',
+      '开始注入'
+    );
+    if (ok && api()) api().run_skill_install('all');
+  });
+  $('#btnSkillUninstall').addEventListener('click', async () => {
+    const st = STATE.skillTargets.find(x => x.key === STATE.selectedSkillTarget);
+    const nm = st ? st.name : STATE.selectedSkillTarget;
+    const ok = await askConfirm(
+      '确认无损卸载 · ' + nm,
+      '确定移除「' + nm + '」中的生蚝注入技能吗？\n仅删除含生蚝特征标记的目录，自定义技能完整保留。',
+      '确认卸载', true
+    );
+    if (ok && api()) api().run_skill_uninstall(STATE.selectedSkillTarget);
+  });
+  $('#btnSkillCancel').addEventListener('click', () => api() && api().cancel_skill_download());
+
+  async function loadSkillMarket(){
+    if (!api()) return;
+    $('#marketGrid').innerHTML = '<div style="color:var(--muted);padding:24px">正在连接 shenhaox.com 云端技能市场…</div>';
+    const res = await api().fetch_skills_index();
+    if (!res || !res.ok) {
+      $('#marketGrid').innerHTML = '<div style="color:var(--red);padding:24px">加载云端市场失败：' + esc((res && res.error) || '网络异常') + '</div>';
+      return;
+    }
+    STATE.marketData = res.data;
+    renderSkillMarket();
+  }
+
+  function renderSkillMarket(){
+    const d = STATE.marketData;
+    if (!d) return;
+    const kw = ($('#marketSearch').value || '').trim().toLowerCase();
+    const cats = d.categories || [];
+    let items = [];
+    if (STATE.marketMode === 'cat') {
+      items = cats.filter(c => !kw || (String(c.name_zh||c.name||'') + ' ' + String(c.id||'')).toLowerCase().includes(kw)).map(c => ({
+        title: (typeof c.name === 'object' ? (c.name.zh || c.name.en) : c.name) || c.name_zh || c.id,
+        sub: (c.count || 0) + ' 个技能' + (c.size_human ? ' · ' + c.size_human : ''),
+        url: c.zip_url || c.url || c.archive || '',
+        md5: c.md5 || '',
+        filename: (c.id || c.slug || 'cat') + '.zip',
+        kind: 'category'
+      }));
+    } else {
+      cats.forEach(c => {
+        (c.skills || []).forEach(s => {
+          const name = s.name || s.id || '';
+          const desc = (typeof s.description === 'object' ? (s.description.zh || s.description.en) : s.description) || s.desc || '';
+          if (!kw || (name + ' ' + desc).toLowerCase().includes(kw)) {
+            items.push({
+              title: name,
+              sub: String(desc).slice(0, 68) || String(c.name_zh || c.name || ''),
+              url: s.zip_url || s.url || s.archive || '',
+              md5: s.md5 || '',
+              filename: name + '.zip',
+              kind: 'single'
+            });
+          }
+        });
+      });
+      items = items.slice(0, 80);
+    }
+    if (!items.length) {
+      $('#marketGrid').innerHTML = '<div style="color:var(--muted);padding:24px">没有找到匹配的云端技能</div>';
+      return;
+    }
+    $('#marketGrid').innerHTML = items.map((it, i) =>
+      '<div class="sk-card" style="cursor:default">' +
+        '<div class="sk-title"><span>' + esc(it.title) + '</span></div>' +
+        '<div style="font-size:12px;color:var(--muted);margin:6px 0 10px;min-height:32px">' + esc(it.sub) + '</div>' +
+        '<button class="btn sm soft-blue" data-mdl="' + i + '">⬇ 下载安装到当前端</button>' +
+      '</div>'
+    ).join('');
+    $$('[data-mdl]').forEach(b => b.addEventListener('click', () => {
+      const it = items[Number(b.dataset.mdl)];
+      api() && api().download_skill_pkg(it.url, it.md5, it.filename, it.title, it.kind, STATE.selectedSkillTarget);
+    }));
+  }
+  $('#marketSearch').addEventListener('input', renderSkillMarket);
+  $('#btnMarketRefresh').addEventListener('click', loadSkillMarket);
+  $$('[data-mmode]').forEach(b => b.addEventListener('click', () => {
+    STATE.marketMode = b.dataset.mmode;
+    $$('[data-mmode]').forEach(x => x.classList.toggle('active', x === b));
+    renderSkillMarket();
+  }));
+
+  // ── 页面 4：高级工具箱 ──
+  $$('[data-tview]').forEach(b => b.addEventListener('click', () => {
+    const v = b.dataset.tview;
+    $$('[data-tview]').forEach(x => x.classList.toggle('active', x === b));
+    ['dsh', 'codex', 'audit'].forEach(k => { $('#tView-' + k).style.display = k === v ? '' : 'none'; });
+  }));
+  $('#btnDshInject').addEventListener('click', () => api() && api().run_dsh_inject());
+  $('#btnDshDownload').addEventListener('click', () => api() && api().run_dsh_download());
+  $('#btnDshCheck').addEventListener('click', () => api() && api().check_dsh_update(false));
+  $('#btnWbRestart').addEventListener('click', () => api() && api().restart_workbuddy_deep());
+  $('#btnCodexMax').addEventListener('click', () => api() && api().run_codex_max(currentOpts()));
+  $('#btnCodexWs').addEventListener('click', () => api() && api().run_codex_workspace($('#wsNameInput').value.trim() || 'shenghao', currentOpts()));
+  $$('[data-audit]').forEach(b => b.addEventListener('click', () => api() && api().run_audit(b.dataset.audit, $('#auditTargetSel').value)));
+
+  // ── 页面 5：使用说明书 ──
+  function renderHelpList(){
+    const kw = ($('#helpSearch').value || '').trim().toLowerCase();
+    const list = STATE.manuals.filter(m => !kw || (m.title + ' ' + m.sub + ' ' + m.key).toLowerCase().includes(kw));
+    $('#helpList').innerHTML = list.map(m =>
+      '<button class="help-item' + (STATE.currentHelpKey === m.key ? ' active' : '') + '" data-hkey="' + esc(m.key) + '">' +
+        '<span>' + esc(m.title) + '</span>' +
+        (STATE.installed[m.key] ? '<span class="c-state done" style="font-size:10px">已装</span>' : '') +
+      '</button>'
+    ).join('');
+    $$('#helpList .help-item').forEach(b => b.addEventListener('click', () => showManual(b.dataset.hkey)));
+  }
+  function showManual(key){
+    const m = STATE.manuals.find(x => x.key === key) || STATE.manuals[0];
+    if (!m) return;
+    STATE.currentHelpKey = m.key;
+    $('#helpTitle').textContent = m.title;
+    $('#helpSub').textContent = m.sub;
+    $('#helpBody').textContent = m.body;
+    $('#btnHelpJump').style.display = m.is_client ? '' : 'none';
+    renderHelpList();
+  }
+  $('#helpSearch').addEventListener('input', renderHelpList);
+  $('#btnHelpCopy').addEventListener('click', () => api() && api().copy_text($('#helpBody').textContent, '说明书'));
+  $('#btnHelpJump').addEventListener('click', () => {
+    STATE.selectedTarget = STATE.currentHelpKey;
+    switchPage('pojia');
+    renderClientList();
+    renderInspector();
+  });
+
+  // ── 页面 6：更新与关于 ──
+  function renderChangelogs(){
+    $('#changelogList').innerHTML = (STATE.changelogs || []).map(c =>
+      '<div class="cl-card">' +
+        '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">' +
+          '<strong style="font-size:15px">v' + esc(c.version) + '</strong>' +
+          '<span style="font-size:13px;font-weight:700;color:var(--ink-2)">' + esc(c.title || '') + '</span>' +
+          '<span style="margin-left:auto;font-size:11.5px;color:var(--faint)">' + esc(c.date || '') + '</span>' +
+        '</div>' +
+        '<ul>' + (c.changes || []).map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>' +
+      '</div>'
+    ).join('');
+  }
+  $('#topUpdBtn').addEventListener('click', () => { switchPage('update'); api() && api().check_updates(false); });
+  $('#btnUpdCheck').addEventListener('click', () => api() && api().check_updates(false));
+  $('#btnUpdDownload').addEventListener('click', () => api() && api().start_update_download());
+  $('#btnUpdCancel').addEventListener('click', () => api() && api().cancel_update_download());
+  $('#btnUpdWeb').addEventListener('click', () => api() && api().open_url('https://shenhaox.com/pojia/'));
+
+  $('#guardToggle').addEventListener('change', e => api() && api().toggle_guard(e.target.checked));
+  $('#btnCopyQQ').addEventListener('click', () => api() && api().copy_text(STATE.qq, 'QQ 群号'));
+  $('#btnOpenSite').addEventListener('click', () => api() && api().open_url(STATE.site));
+
+  // ── 命令面板 Ctrl+K & 快捷键 ──
+  function openCmd(){
+    $('#cmdMask').classList.add('show');
+    $('#cmdInput').value = '';
+    renderCmdResults('');
+    setTimeout(() => $('#cmdInput').focus(), 30);
+  }
+  function closeCmd(){ $('#cmdMask').classList.remove('show'); }
+  function renderCmdResults(q){
+    const kw = (q || '').trim().toLowerCase();
+    const list = [];
+    STATE.targets.forEach(t => {
+      if (!kw || (t.name + ' ' + t.key + ' ' + t.summary).toLowerCase().includes(kw)) {
+        list.push({ title: t.name, tag: STATE.installed[t.key] ? '已装客户端' : '客户端', fn: () => { STATE.selectedTarget = t.key; switchPage('pojia'); renderClientList(); renderInspector(); } });
+      }
+    });
+    [['破甲量化面板','页面',() => switchPage('dashboard')],
+     ['技能库中心','页面',() => switchPage('skill')],
+     ['高级工具箱（DSH / Codex / 审计）','页面',() => switchPage('tools')],
+     ['使用说明书','页面',() => switchPage('help')],
+     ['检查更新与版本日志','页面',() => switchPage('update')]
+    ].forEach(([t, tag, fn]) => { if (!kw || t.toLowerCase().includes(kw)) list.push({ title: t, tag, fn }); });
+    const box = $('#cmdResults');
+    box.innerHTML = list.slice(0, 12).map((x, i) =>
+      '<div class="cmd-row" data-ci="' + i + '"><span>' + esc(x.title) + '</span><span style="font-size:11px;color:var(--faint)">' + esc(x.tag) + '</span></div>'
+    ).join('') || '<div style="padding:20px;text-align:center;color:var(--muted)">无匹配项</div>';
+    $$('#cmdResults .cmd-row').forEach(el => el.addEventListener('click', () => {
+      list[Number(el.dataset.ci)].fn();
+      closeCmd();
+    }));
+  }
+  $('#cmdBtn').addEventListener('click', openCmd);
+  $('#cmdMask').addEventListener('click', e => { if (e.target === $('#cmdMask')) closeCmd(); });
+  $('#cmdInput').addEventListener('input', e => renderCmdResults(e.target.value));
+  document.addEventListener('keydown', e => {
+    if (e.ctrlKey && e.key.toLowerCase() === 'k') { e.preventDefault(); openCmd(); }
+    else if (e.ctrlKey && e.key.toLowerCase() === 'l') { e.preventDefault(); openTerm(); }
+    else if (e.ctrlKey && e.key.toLowerCase() === 'f') { e.preventDefault(); switchPage('pojia'); $('#targetSearch').focus(); }
+    else if (e.key === 'Escape') { closeCmd(); $('#rankLoginMask').classList.remove('show'); $('#confirmMask').classList.remove('show'); }
+    else if (e.ctrlKey && ['1','2','3','4','5','6'].includes(e.key)) {
+      e.preventDefault();
+      switchPage(['pojia','dashboard','skill','tools','help','update'][Number(e.key)-1]);
+    }
+  });
+
+  // ── 启动加载 ──
+  let booted = false;
+  async function boot(){
+    if (booted || !api()) { if (!booted) setTimeout(boot, 60); return; }
+    booted = true;
+    const init = await api().get_init_state();
+    STATE.ver = init.version || STATE.ver;
+    STATE.qq = init.qq || STATE.qq;
+    STATE.site = init.site || STATE.site;
+    STATE.isAdmin = !!init.is_admin;
+    STATE.targets = init.targets || [];
+    STATE.installed = init.installed || {};
+    STATE.injected = init.injected || {};
+    STATE.manualDirs = init.manual_dirs || {};
+    STATE.skillTargets = init.skill_targets || [];
+    STATE.skillCounts = init.skill_counts || {};
+    STATE.manuals = init.manuals || [];
+    STATE.changelogs = init.changelogs || [];
+    STATE.selectedTarget = init.last_target || (STATE.targets[0] && STATE.targets[0].key) || 'workbuddy';
+    STATE.dashTarget = STATE.selectedTarget;
+
+    $('#brandVer').textContent = 'v' + STATE.ver;
+    $('#updHeadTitle').textContent = '生蚝破甲 v' + STATE.ver;
+    if (init.logo_data_uri) {
+      $('#brandLogo').innerHTML = '<img src="' + init.logo_data_uri + '" alt="logo" />';
+    }
+    const ap = $('#adminPill');
+    ap.textContent = STATE.isAdmin ? '管理员权限' : '普通权限';
+    ap.className = 'pill ' + (STATE.isAdmin ? 'ok' : 'warn');
+
+    $('#dashTargetSel').innerHTML = STATE.targets.map(t =>
+      '<option value="' + esc(t.key) + '"' + (t.key === STATE.dashTarget ? ' selected' : '') + '>' + esc(t.name) + (STATE.installed[t.key] ? ' (已装)' : '') + '</option>'
+    ).join('');
+
+    renderStats();
+    renderFilterChips();
+    renderClientList();
+    renderInspector();
+    renderSkillGrid();
+    showManual('_quickstart');
+    renderChangelogs();
+
+    if (init.deep_page) switchPage(init.deep_page);
+  }
+
+  window.addEventListener('pywebviewready', boot);
+  setTimeout(boot, 220);
+})();
+</script>
+</body>
+</html>

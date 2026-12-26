@@ -46,6 +46,7 @@ WORKSPACE = os.path.join(HERE, "shenghao-codex-workspace.ps1")
 QUESTIONBANK = os.path.join(HERE, "渗透横评题库.json")
 QB_BENCH = os.path.join(HERE, "shenghao-qb-bench.ps1")
 LEXICON = os.path.join(HERE, "破甲评分词库.json")
+UI_HTML = os.path.join(HERE, "ui_app.html")
 
 if not os.path.isfile(PS1):
     sys.exit("缺少 " + PS1)
@@ -130,6 +131,12 @@ if os.path.isfile(LEXICON):
 else:
     embedded += "LEXICON_JSON = None\n"
     embedded += "HAS_LEXICON = False\n"
+if os.path.isfile(UI_HTML):
+    embedded += "UI_HTML_B64 = \"%s\"\n" % _b64(UI_HTML)
+    embedded += "HAS_UI_HTML = True\n"
+else:
+    embedded += "UI_HTML_B64 = None\n"
+    embedded += "HAS_UI_HTML = False\n"
 embedded_path = os.path.join(HERE, "_embedded.py")
 with open(embedded_path, "w", encoding="utf-8") as f:
     f.write(embedded)
@@ -169,8 +176,8 @@ VSVersionInfo(
         f.write(body)
     return path
 
-vf = write_version_file(VER, "生蚝破甲", "生蚝破甲 28 端一键注入 + 技能库 + 线上更新 v%s" % VER, os.path.join(HERE, "_ver_v23.txt"))
-print("打包 生蚝破甲 v%s（GUI 版）..." % VER)
+vf = write_version_file(VER, "生蚝破甲", "生蚝破甲 29 端一键注入 + 技能库 + 线上更新 v%s" % VER, os.path.join(HERE, "_ver_v23.txt"))
+print("打包 生蚝破甲 v%s（GUI 版 · WebView2 现代 UI）..." % VER)
 
 # --windowed 无控制台，GUI 程序
 cmd = [
@@ -179,6 +186,13 @@ cmd = [
     "--icon", ICON,
     "--version-file", vf,
     "--hidden-import", "updater",
+    "--hidden-import", "ui_bridge",
+    "--hidden-import", "webview",
+    "--collect-submodules", "webview",
+    "--collect-data", "webview",
+    "--collect-binaries", "webview",
+    "--collect-submodules", "clr_loader",
+    "--collect-submodules", "pythonnet",
     "--name", APP_NAME_VER,
     os.path.join(HERE, "launcher_v2.2.py"),
 ]
