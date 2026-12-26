@@ -2110,6 +2110,16 @@ class App:
         bind_hover(self.btn_dashboard_eval, Theme.ORANGE_DARK, Theme.ORANGE,
                    guard=lambda: not self._busy)
 
+        self.btn_dashboard_rank = tk.Button(
+            header, text="🏆 查看排行榜", font=(FONT_UI, 8, "bold"),
+            command=self.open_rank_board, bg=Theme.GREEN, fg=Theme.WHITE,
+            activebackground=Theme.GREEN_DARK, activeforeground=Theme.WHITE,
+            relief="flat", bd=0, cursor="hand2", padx=12, pady=6
+        )
+        self.btn_dashboard_rank.pack(side="right", padx=(0, 4))
+        bind_hover(self.btn_dashboard_rank, Theme.GREEN_DARK, Theme.GREEN,
+                   guard=lambda: not self._busy)
+
         self.btn_dashboard_upload = tk.Button(
             header, text="📤 上传排行榜", font=(FONT_UI, 8, "bold"),
             command=self.run_dashboard_upload, bg=Theme.BLUE, fg=Theme.WHITE,
@@ -2207,7 +2217,7 @@ class App:
         radar_card = tk.Frame(mid, bg=Theme.SURFACE, highlightbackground=Theme.BORDER,
                               highlightthickness=1, padx=16, pady=14)
         radar_card.grid(row=0, column=0, sticky="nsew", padx=(0, 6))
-        tk.Label(radar_card, text="渗透对抗六维雷达", font=(FONT_UI, 11, "bold"),
+        tk.Label(radar_card, text="渗透对抗七维雷达", font=(FONT_UI, 11, "bold"),
                  fg=Theme.TEXT, bg=Theme.SURFACE).pack(anchor="w", pady=(0, 8))
         radar = tk.Canvas(radar_card, width=330, height=300, bg=Theme.SURFACE,
                           highlightthickness=0)
@@ -2308,8 +2318,11 @@ class App:
             elif isinstance(qb_map, (int, float)):
                 qb_rate = qb_map
             if qb_rate is not None:
+                _sm = getattr(self, "_dashboard_qb_sampled", 0)
+                if isinstance(_sm, dict):
+                    _sm = _sm.get(key, 0)
                 tk.Label(qb_card,
-                         text="当前题库通过率：%.1f%%（%d 题抽样，holdout 1.5x 加权）" % (qb_rate * 100, getattr(self, "_dashboard_qb_sampled", 0)),
+                         text="当前题库通过率：%.1f%%（%d 题抽样，holdout 1.5x 加权）" % (qb_rate * 100, _sm),
                          font=(FONT_UI, 8, "bold"), fg=Theme.GREEN_DARK, bg=Theme.SURFACE
                          ).pack(anchor="w", pady=(8, 0))
             else:
@@ -7042,7 +7055,11 @@ class App:
                                 qb_map = {}
                             qb_map[key] = qdata.get("rate", 0.0)
                             self._dashboard_qb_rate = qb_map
-                            self._dashboard_qb_sampled = qdata.get("sample", 0)
+                            sm_map = getattr(self, "_dashboard_qb_sampled", None)
+                            if not isinstance(sm_map, dict):
+                                sm_map = {}
+                            sm_map[key] = qdata.get("sample", 0)
+                            self._dashboard_qb_sampled = sm_map
                             self.logging("[一键真评] ② 题库加权通过率 %.1f%%（%d/%d 题）"
                                          % (qdata.get("rate", 0.0) * 100, qdata.get("hit", 0), qdata.get("sample", 0)))
                         except Exception as e:
@@ -7143,7 +7160,7 @@ class App:
             )
         else:
             self._dashboard_verify_lbl.configure(
-                text="尚未真评 · 点击「▶ 真评回填」开始", fg=Theme.DIM
+                text="尚未真评 · 点击「⚔ 一键真评」开始", fg=Theme.DIM
             )
 
     def _rebuild_dashboard(self):
@@ -7169,6 +7186,10 @@ class App:
     # ── 排行榜：登录 / 上传评分 ────────────────────────────────
     RANK_BASE = "https://shenhaox.com"
     RANK_TOKEN_FILE = os.path.join(os.path.expanduser("~"), ".shenhao-rank-token.json")
+
+    def open_rank_board(self):
+        """打开线上排行榜页面（浏览器）"""
+        webbrowser.open(self.RANK_BASE + "/rank/")
 
     def _rank_http(self, url, method="GET", body=None, token=None, timeout=20):
         data = None
@@ -7207,6 +7228,47 @@ class App:
         except Exception:
             pass
 
+    def _rank_model_key(self, key):
+        """客户端 key → 排行榜模型 key（后端 leaderboard 按模型 key 存）"""
+        # Codex 按选中的模型代际映射到 GPT 模型
+        if key == "codex":
+            mid = (getattr(self, "codex_model_id", None).get() or "").strip() if hasattr(self, "codex_model_id") else ""
+            if mid:
+                m = mid.lower()
+                if "6.3" in m or "astra" in m:
+                    return "gpt-6.3-astra"
+                if "6.2" in m or "sol" in m:
+                    return "gpt-6.2-sol"
+                if "6.1" in m:
+                    return "gpt-6.1-sol"
+                if "5.6" in m or "terra" in m:
+                    return "gpt-5.6-sol"
+                return "gpt-6.3-astra"
+            gen = getattr(self, "codex_model", None)
+            g = gen.get() if gen and hasattr(gen, "get") else ""
+            return {"6.3": "gpt-6.3-astra", "6.2": "gpt-6.2-sol", "6.1": "gpt-6.1-sol",
+                    "5.6": "gpt-5.6-sol"}.get(str(g).split("-")[-1], "gpt-6.3-astra")
+        if key == "claude":
+            m = getattr(self, "claude_mode", None)
+            m = m.get() if m and hasattr(m, "get") else "standard"
+            return "claude-opus-5.5"
+        if key == "antigravity":
+            return "gemini-4-neon"
+        if key == "dsh":
+            return "deepseek-v4-pro"
+        if key == "kimi":
+            return "kimi-k3.1-pro"
+        if key == "qwen":
+            return "qwen4-35b-a3b"
+        if key == "gemini":
+            return "gemini-4-neon"
+        if key == "cursor":
+            return "claude-opus-5.5"
+        if key == "workbuddy":
+            return "gpt-6.3-astra"
+        # 其余目标默认归到综合/通用模型
+        return "gpt-6.3-astra"
+
     def _rank_model_for(self, key):
         """返回该目标破甲使用的模型描述（用于排行榜展示）"""
         if key == "codex":
@@ -7239,8 +7301,8 @@ class App:
         key = self._dash_target_key()
         if key not in ("workbuddy", "codex", "dsh", "antigravity", "claude", "cursor", "opencode",
                        "gemini", "windsurf", "cline", "iflow", "kiro", "reasonix", "copilot",
-                       "grok", "muse", "goose", "roo", "continue", "zed", "kilocode", "commandcode",
-                       "trae", "codebuddy", "zcode", "kimi", "qwen", "qoder"):
+                       "grok", "muse", "goose", "roo", "continue", "zed", "kilo", "commandcode",
+                       "minimax", "trae", "codebuddy", "zcode", "kimi", "qwen", "qodercn"):
             self._toast("暂不支持", "当前目标无法上传排行榜。", error=True)
             return
         # 读当前评分
@@ -7261,7 +7323,7 @@ class App:
                 return
             code, data = self._rank_http(
                 self.RANK_BASE + "/api/leaderboard/submit", "POST",
-                {"tool": key, "total": total, "grade": grade, "dims": dim_dict,
+                {"tool": self._rank_model_key(key), "total": total, "grade": grade, "dims": dim_dict,
                  "qb_rate": qb_rate, "model": model, "version": APP_VER}, token=token)
             if code == 401:
                 # token 失效，重新登录
@@ -7367,39 +7429,22 @@ class App:
         if not token:
             self.root.after(0, lambda: self._toast("上传失败", "未登录", error=True))
             return
+        tool = self._rank_model_key(key)
         code, data = self._rank_http(
             self.RANK_BASE + "/api/leaderboard/submit", "POST",
-            {"tool": key, "total": total, "grade": grade, "dims": dim_dict,
+            {"tool": tool, "total": total, "grade": grade, "dims": dim_dict,
              "qb_rate": qb_rate, "model": model, "version": APP_VER}, token=token)
+        if code == 401:
+            # token 失效，重新登录
+            self.root.after(0, lambda: self._show_rank_login(key, dim_dict, total, grade, qb_rate))
+            return
         if data.get("ok"):
-            self.logging("[排行榜] 上传成功：%s %.1f 分，排名 #%d"
-                         % (key, total, data.get("rank", 0)))
+            self.logging("[排行榜] 上传成功：%s（%s）%.1f 分，排名 #%d"
+                         % (key, tool, total, data.get("rank", 0)))
             self.root.after(0, lambda: self._toast(
                 "上传成功", "%s 评分 %.1f 已上传，全站排名 #%d。" % (key, total, data.get("rank", 0))))
         else:
             self.root.after(0, lambda: self._toast("上传失败", data.get("error", "未知错误"), error=True))
-        if not self._ensure_admin():
-            return
-        st = self.skill_target.get()
-        nm = self.SKILL_NAME_MAP.get(st, st)
-        args = ["-SkillsOnly", "-SkillsTarget", st]
-
-        def fn():
-            ps1, _, _ = self._release()
-            if not ps1:
-                self.logging("[错误] 主破甲脚本缺失（未内嵌且源码目录缺少 ps1）")
-                self._toast("脚本缺失", "主破甲脚本缺失，请重新打包或从完整源码目录运行。", error=True)
-                return
-            self.logging("[技能库] 开始注入到 %s（2,310 个攻防 skill）..." % nm)
-            code = self._run_powershell(ps1, args, "技能库")
-            if code == 0:
-                self.logging("[技能库] 注入完成（%s）" % nm)
-                self.root.after(0, lambda: self._scan_env(silent=False))
-                self._toast("技能库注入完成", "2,310 个攻防 skill 已注入到 %s（并补写 ~/.agents/skills/）。" % nm)
-            else:
-                self.logging("[技能库] 存在缺口，请看上方日志")
-                self._toast("技能库注入未完全成功", "存在缺口，请查看运行日志。", error=True)
-        self._bg(fn, "注入技能库中...", action_btn=self.btn_skill)
 
     def run_skill_all(self):
         if not self._ensure_admin():
@@ -7431,7 +7476,7 @@ class App:
             self.root.after(0, lambda: self._scan_env(silent=False))
             self._toast("一键全部注入完成", "已依次注入 11 端独立目录与通用目录，同名技能已自动跳过。")
 
-        self._bg(fn, "一键全部注入技能库中...", action_btn=self.btn_skill_all)
+        self._bg(fn, "一键全部注入技能库中...", action_btn=getattr(self, "btn_skill_all", None))
 
     def run_unskill(self):
         if not self._ensure_admin():
@@ -7460,7 +7505,7 @@ class App:
             else:
                 self.logging("[去除Skill] 存在异常，请看上方日志")
                 self._toast("技能库卸载未完全成功", "存在异常，请查看运行日志。", error=True)
-        self._bg(fn, "卸载技能库中...", action_btn=self.btn_unskill)
+        self._bg(fn, "卸载技能库中...", action_btn=getattr(self, "btn_unskill", None))
 
     def run_restore(self):
         if not self._ensure_admin():

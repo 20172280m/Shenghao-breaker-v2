@@ -19,7 +19,7 @@ import urllib.parse
 import urllib.error
 
 
-APP_VERSION = "2.5.43"
+APP_VERSION = "2.5.44"
 APP_TITLE = "生蚝破甲"
 
 UPDATE_URL = "https://shenhaox.com/downloads/update.json"
@@ -39,6 +39,20 @@ _CHUNK_SIZE = 128 * 1024
 
 # 内置版本更新日志（离线可读，检查更新后与云端 update.json 的 changelog 自动合并）
 LOCAL_CHANGELOG = [
+    {
+        "version": "2.5.44",
+        "date": "2026-12-26",
+        "tag": "最新",
+        "title": "修复崩溃 + 排行榜上传打通 + 查看排行榜按钮",
+        "changes": [
+            "修复「一键真评」等任务触发 btn_skill/btn_unskill 未懒加载的 AttributeError 崩溃（懒加载改造遗留）。",
+            "修复上传排行榜必 400：tool 字段改为映射模型 key（codex→gpt-6.x、claude→opus、antigravity→gemini 等）。",
+            "修复点「上传排行榜」误触发技能库注入（删除 _rank_do_upload 尾部残留代码）。",
+            "题库真评判分修复：检查 CLI 退出码、只判 stdout，不再把报错文本误判为交付；短答案阈值放宽避免命令题误杀。",
+            "新增「🏆 查看排行榜」按钮，一键打开 shenhaox.com/rank/ 线上排行榜。",
+            "白名单 key 对齐（kilo/qodercn/minimax）、401 重登录、七维文案、题库抽样数按目标区分等多项修复。",
+        ],
+    },
     {
         "version": "2.5.43",
         "date": "2026-12-26",
